@@ -168,6 +168,31 @@ S.ready_before_and_after = function()
   check(#M.errors == 1 and M.errors[1]:find("consumer bug"), "a failing callback is reported, others still run")
 end
 
+-- Forever: GetRealmName() is "", so the key uses the GUID's server number,
+-- and an old "Name - " entry is adopted without being removed.
+S.realm_key_forever = function()
+  _G.GetRealmName = function() return "" end
+  _G.UnitGUID = function() return "Player-6924-0002B137" end
+  _G.NyteBagsDB = { schema = 1, chars = { ["Nyte - "] = "Raid" },
+    profiles = { Default = { _schema = 1 }, Raid = { _schema = 1, size = 5 } } }
+  local A = M.loadCopy(ROOT, "NyteBags", 6, {}, true)
+  M.consumer("NyteBags", A)
+  M.fire("PLAYER_LOGIN")
+  check(_G.NyteCore.CharKey() == "Nyte - server 6924", "key uses the GUID server (" .. _G.NyteCore.CharKey() .. ")")
+  check(A.db.profileName == "Raid" and A.db.profile.size == 5, "old blank-realm entry adopted")
+  check(_G.NyteBagsDB.chars["Nyte - server 6924"] == "Raid", "new key saved")
+  check(_G.NyteBagsDB.chars["Nyte - "] == "Raid", "old entry left in place")
+end
+
+S.realm_key_id = function()
+  _G.GetRealmName = function() return "" end
+  _G.GetRealmID = function() return 91 end
+  local A = M.loadCopy(ROOT, "NyteBags", 6, {}, true)
+  M.consumer("NyteBags", A)
+  M.fire("PLAYER_LOGIN")
+  check(_G.NyteCore.CharKey() == "Nyte - realm 91", "key uses GetRealmID (" .. _G.NyteCore.CharKey() .. ")")
+end
+
 local fn = S[SCENARIO]
 if not fn then
   out("unknown scenario " .. tostring(SCENARIO) .. "\n")

@@ -12,6 +12,9 @@ M6-EMBED: NyteCore can be embedded in any Nyte addon, and still runs standalone.
 - `/nyte copies` lists every loaded copy and which one runs.
 - `.pkgmeta` (its ignore list also trims NyteCore when it's pulled in as an external), `docs/embedding.md`, and `tools/make-test-addons.ps1` (two throwaway consumers embedding builds N and N+1).
 - Tests: the election scenarios run in fresh Lua states (`tests/election_spec.lua`, `tests/mock.lua`).
+- In-game fixes (2026-11-30):
+  - The character key no longer has a blank realm on Forever (`GetRealmName()` is empty there). It uses the realm name, else `GetRealmID()`, else the server number from the player GUID, e.g. `"Nyte Lyte - server 6924"`. An existing `"Name - "` entry is adopted once and left in place.
+  - The Profiles tab's result line now sits under "Active profile" and is also printed to chat, so it's visible without scrolling.
 
 ## 0.5.0 (2026-11-30)
 Milestone 5: export / import.

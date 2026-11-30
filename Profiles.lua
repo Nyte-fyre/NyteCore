@@ -12,11 +12,15 @@ copy.files[#copy.files + 1] = function(NC)
   local copyFrom, deleteName
   local status
 
+  -- Result line under "Active profile" (always on screen) plus a chat line.
   local function say(msg, isError)
     if status then
       status:SetText(msg or "")
       local c = NC.style.colors[isError and "danger" or "ok"]
       status:SetTextColor(c[1], c[2], c[3], 1)
+    end
+    if msg and msg ~= "" then
+      NC:Print(isError and NC:Color("danger", msg) or msg)
     end
   end
 
@@ -113,7 +117,10 @@ copy.files[#copy.files + 1] = function(NC)
       local _, mixed = NC:GetSuiteProfile()
       self.text:SetText(mixed and "addons are on different profiles; pick one to line them up" or "")
     end
-    y = y - 8
+    status = NC:CreateText(parent, "", "small")
+    status:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    status:SetWidth(560)
+    y = y - 16
 
     place(NC:CreateHeader(parent, "New profile", 560))
     nameBox = NC:CreateEditBox(parent, "Name", function() return newName end, function(v) newName = v end, W)
@@ -199,17 +206,14 @@ copy.files[#copy.files + 1] = function(NC)
     delBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
     y = y - NC.style.buttonHeight - 14
 
-    status = NC:CreateText(parent, "", "small")
-    status:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
-    status:SetWidth(560)
     local note = NC:CreateText(parent,
       "Profiles are shared by all your characters; each character remembers which one it uses. "
       .. "Each Nyte addon keeps its own settings (and frame positions) under the profile name. "
       .. "A copy of the active profile is also kept per character in case a settings file fails to load.",
       "small", "textDim")
-    note:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y - 18)
+    note:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
     note:SetWidth(560)
-    return -(y - 18) + 52
+    return -y + 52
   end
 
   -- Called by NewDB: adds the tab the first time a db exists.

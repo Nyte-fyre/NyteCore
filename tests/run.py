@@ -14,6 +14,7 @@ ELECTION = [
     "consumers_newer_second", "consumers_newer_first", "consumers_tie_first_wins",
     "single_consumer", "standalone_only", "standalone_older", "standalone_newer",
     "late_copy_inert", "late_copy_elects", "broken_newest_falls_back", "ready_before_and_after",
+    "realm_key_forever", "realm_key_id",
 ]
 SPECS = [("tests/load_spec.lua", None)] + [("tests/election_spec.lua", s) for s in ELECTION]
 

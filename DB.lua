@@ -73,14 +73,47 @@ copy.files[#copy.files + 1] = function(NC)
     return dst
   end
 
+  local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, ...)
+    if ok then return a end
+    return nil
+  end
+
+  local function nonEmpty(v)
+    return type(v) == "string" and v ~= "" and v or nil
+  end
+
+  local function playerName()
+    -- GetUnitName(u, true) is the full display name ("Nyte Lyte" on Forever)
+    return nonEmpty(call(GetUnitName, "player", true)) or nonEmpty(call(UnitName, "player")) or "?"
+  end
+
+  -- Forever returns an empty GetRealmName(), so fall back to the realm's
+  -- number (GetRealmID) or the server number in the player GUID
+  -- ("Player-6924-0002B137" -> 6924). Characters on different realms must
+  -- not share a key.
+  local function realmPart()
+    local r = nonEmpty(call(GetRealmName)) or nonEmpty(call(GetNormalizedRealmName))
+    if r then return r end
+    local id = call(GetRealmID)
+    if type(id) == "number" and id > 0 then return "realm " .. id end
+    local guid = call(UnitGUID, "player")
+    local server = type(guid) == "string" and guid:match("^Player%-(%d+)%-")
+    if server then return "server " .. server end
+    return ""
+  end
+
   local function charKey()
-    -- GetUnitName(u, true) is the full display name; realm keeps characters
-    -- on different realms apart (same key format as Nyte Frames)
-    local name = (GetUnitName and GetUnitName("player", true)) or (UnitName and UnitName("player")) or "?"
-    local realm = (GetRealmName and GetRealmName()) or ""
-    return tostring(name) .. " - " .. tostring(realm)
+    return playerName() .. " - " .. realmPart()
   end
   NC.CharKey = function() return charKey() end
+
+  -- The key Nyte Frames and NyteCore up to 0.6.0 wrote: "Name - <GetRealmName()>",
+  -- which is "Name - " on Forever. Read once to carry a character's profile over.
+  local function legacyCharKey()
+    return playerName() .. " - " .. tostring(call(GetRealmName) or "")
+  end
 
   ---------------------------------------------------------------------------
   -- Which addons have loaded (SavedVariables exist once ADDON_LOADED fired)
@@ -190,6 +223,11 @@ copy.files[#copy.files + 1] = function(NC)
     db.global, db.char = acct.global, char.data
     NC.AttachUI(db)
     local name = acct.chars[db.charKey]
+    if type(name) ~= "string" then
+      -- first load with the realm-aware key: adopt the old entry (left in place)
+      local legacy = legacyCharKey()
+      if legacy ~= db.charKey and type(acct.chars[legacy]) == "string" then name = acct.chars[legacy] end
+    end
     if type(name) ~= "string" then name = type(char.profileName) == "string" and char.profileName or NC.DEFAULT_PROFILE end
     use(db, name)
     db.ready = true
