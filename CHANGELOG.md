@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 (2026-11-30)
+M6-EMBED: NyteCore can be embedded in any Nyte addon, and still runs standalone.
+- `embed.xml` lists the files in load order. A consumer's `.toc` adds `Libs\NyteCore\embed.xml`; the standalone `NyteCore.toc` lists the same file.
+- Version election (`Version.lua`, `Boot.lua`): `NYTECORE_API` = 1, `NYTECORE_BUILD` = 6. Every copy only registers in `_G.NyteCoreCandidates` at load. At PLAYER_LOGIN the highest build (first loaded wins a tie) builds `NyteCore`, `/nyte`, the window and all frames; other copies stay inert. If the newest copy fails to start, the next one runs. A copy loaded after login stays inert once there is a winner.
+- `_G.NyteCoreReady(fn)`: runs `fn(NyteCore)` after the election (at once if it's over); this is the only way for consumers to get NyteCore.
+- **No SavedVariables of its own** (`NyteCoreDB` is gone). Mover positions are saved in the registering addon's db (`profile.nyteMovers`). Snap/grid options and the settings window's spot and last tab are saved in every consumer db (`global.nyteCoreUI`). The `/nyte demo` values are session-only.
+- Contract additions: `RegisterMover(frame, id, defaultPoint, label, owner)` and `RegisterModule(id, opts, owner)` take the owning db (or addon name); `SetProfileAll`, `ListAllProfiles`, `GetSuiteProfile`, `ForEachDB`; `NyteCore.API`, `.BUILD`, `.embedded`, `.path`.
+- Profiles tab: one profile for the whole suite. Switch, create, rename, copy, reset and delete act on every Nyte addon's db; a warning shows when addons are on different profiles. Export/import stay per addon.
+- No hard-coded media paths (only WHITE8X8 and the client font). `NyteCore.path` comes from the load stack.
+- `/nyte copies` lists every loaded copy and which one runs.
+- `.pkgmeta` (its ignore list also trims NyteCore when it's pulled in as an external), `docs/embedding.md`, and `tools/make-test-addons.ps1` (two throwaway consumers embedding builds N and N+1).
+- Tests: the election scenarios run in fresh Lua states (`tests/election_spec.lua`, `tests/mock.lua`).
+
 ## 0.5.0 (2026-11-30)
 Milestone 5: export / import.
 - `Export(tbl [, kind]) -> string` and `Import(str [, expectedKind]) -> tbl, kind | nil, message`. Format `NYTE1:<adler32>:<LibDeflate print-encoded, deflated LibSerialize payload>`; no pipes or spaces, so it survives chat and edit boxes. Pasted line breaks and spaces are ignored.
