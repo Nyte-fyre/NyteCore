@@ -300,6 +300,28 @@ function DBMethods:RenameProfile(old, new)
   return n
 end
 
+-- Shareable string of a profile (the active one by default).
+function DBMethods:ExportProfile(name)
+  if not self.ready then return nil, "settings aren't loaded yet." end
+  local p = self.acct.profiles[name or self.profileName]
+  if type(p) ~= "table" then return nil, "no profile named '" .. tostring(name) .. "'." end
+  return NC:Export(p, self.addon)
+end
+
+-- Imports a string from ExportProfile as a new profile `name` (doesn't
+-- switch). Values are migrated and missing ones filled from the defaults.
+-- Returns the profile name, or nil + message.
+function DBMethods:ImportProfile(str, name)
+  if not self.ready then return nil, "settings aren't loaded yet." end
+  local n, err = validName(self, name)
+  if not n then return nil, err end
+  local data, ierr = NC:Import(str, self.addon)
+  if not data then return nil, ierr end
+  local p = migrate(self, deepCopy(data))
+  self.acct.profiles[n] = fill(p, self.defaults)
+  return n
+end
+
 -- fn(db, event) after the profile changes: "ready", "switch", "copy",
 -- "reset", "rename".
 function DBMethods:RegisterCallback(fn)

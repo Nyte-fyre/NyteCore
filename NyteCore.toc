@@ -2,13 +2,17 @@
 ## Title: Nyte Core
 ## Notes: Shared look, settings window, movers and import/export for the Nyte UI addons.
 ## Author: Nyte
-## Version: 0.4.0
+## Version: 0.5.0
 ## X-License: MIT
 ## SavedVariables: NyteCoreDB
 ## SavedVariablesPerCharacter: NyteCoreCharDB
 
 # Interface 16001 = WoW: Forever (retail engine). Features are probed at run
 # time, never assumed from the interface number.
+
+Libs\LibStub\LibStub.lua
+Libs\LibSerialize\LibSerialize.lua
+Libs\LibDeflate\LibDeflate.lua
 
 Core.lua
 Style.lua
@@ -17,4 +21,5 @@ Settings.lua
 DB.lua
 Profiles.lua
 Mover.lua
+Serialize.lua
 Test.lua

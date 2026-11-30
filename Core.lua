@@ -6,7 +6,7 @@ local ADDON, NC = ...
 NC = NC or {}
 NC.ADDON = ADDON or "NyteCore"
 NC.version = 1          -- API contract version (see the handoff contract)
-NC.release = "0.4.0"    -- addon release, matches the .toc
+NC.release = "0.5.0"    -- addon release, matches the .toc
 _G.NyteCore = NC
 
 ---------------------------------------------------------------------------

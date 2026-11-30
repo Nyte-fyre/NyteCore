@@ -8,4 +8,4 @@ one style, one settings window, one unlock/drag system and one import/export for
 
 Other Nyte addons check `NyteCore and NyteCore.version >= 1` before using it.
 
-License: MIT
+License: MIT. Embedded libraries: LibStub (public domain), LibSerialize (MIT, see Libs/LibSerialize/LICENSE), LibDeflate (zlib, notice in its file).

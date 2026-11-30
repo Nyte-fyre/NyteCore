@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (2026-11-30)
+Milestone 5: export / import.
+- `Export(tbl [, kind]) -> string` and `Import(str [, expectedKind]) -> tbl, kind | nil, message`. Format `NYTE1:<adler32>:<LibDeflate print-encoded, deflated LibSerialize payload>`; no pipes or spaces, so it survives chat and edit boxes. Pasted line breaks and spaces are ignored.
+- Import never throws: empty, foreign (Nyte Frames, Paladin Toolkit), newer-format, cut off, checksum-mismatched, undecodable, over-long and wrong-addon strings each return a plain message. Tested with 300 randomly damaged strings.
+- `db:ExportProfile([name])` and `db:ImportProfile(str, name)` (new profile; migrated and filled from defaults; refuses another addon's string or an existing name).
+- Profiles tab: Share section with Export current (copy window, text selected) and Import as new profile (paste window; stays open with the message on failure). `ShowTextWindow{...}` for addons.
+- Embeds LibStub, LibSerialize (MIT) and LibDeflate (zlib), the same libraries Nyte Frames uses.
+
 ## 0.4.0 (2026-11-30)
 Milestone 4: one mover system for every Nyte frame.
 - `RegisterMover(frame, id, defaultPoint, label)`, `SetMoversUnlocked(bool)`, `ResetMover(id)`; extras `ToggleMovers`, `ResetAllMovers`, `ApplyMover(id)`, `SetMoverEnabled(id, bool)`, `RegisterMoverCallback(fn)`. `defaultPoint` is a SetPoint list, or `{ point, x, y }`.

@@ -527,5 +527,112 @@ check(NC.moversUnlocked, "/nyte unlock")
 SlashCmdList.NYTECORE("lock")
 check(not NC.moversUnlocked, "/nyte lock")
 
+---------------------------------------------------------------------------
+-- Milestone 5: export / import (real LibSerialize + LibDeflate)
+---------------------------------------------------------------------------
+local sample = {
+  size = 12, scale = 0.75, on = true, off = false, name = "Nyte's bags | 100%",
+  nested = { list = { 1, 2, 3, "four" }, deep = { deeper = { x = -5.5 } } },
+  ["key with spaces"] = "ünïcødé ✓", [42] = "numeric key",
+}
+local function same(a, b)
+  if type(a) ~= type(b) then return false end
+  if type(a) ~= "table" then return a == b end
+  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+local str, xerr = NC:Export(sample, "NyteBags")
+check(type(str) == "string", "Export returns a string: " .. tostring(xerr))
+check(str:match("^NYTE1:%x%x%x%x%x%x%x%x:"), "version + checksum header")
+check(not str:find("[|%s]"), "no pipes or spaces (safe in chat and edit boxes)")
+local back, kind = NC:Import(str, "NyteBags")
+check(same(back, sample) and kind == "NyteBags", "round trip is exact")
+check(same(NC:Import(str), sample), "kind check is optional")
+
+local spaced = str:sub(1, 30) .. "\n  " .. str:sub(31, 60) .. " \r\n" .. str:sub(61) .. "\n"
+check(same(NC:Import(spaced), sample), "line breaks and spaces from pasting are ignored")
+
+local function fails(s, kindArg, pattern, label)
+  local ok, t, e = pcall(NC.Import, NC, s, kindArg)
+  check(ok, label .. ": Import threw " .. tostring(t))
+  check(ok and t == nil and type(e) == "string" and (not pattern or e:find(pattern)),
+    label .. " (got " .. tostring(e) .. ")")
+end
+fails(str, "NyteBars", "for NyteBags", "wrong addon refused")
+fails(nil, nil, "nothing", "nil")
+fails(12, nil, "nothing", "number")
+fails("", nil, "paste", "empty")
+fails("   \n ", nil, "paste", "only whitespace")
+fails("hello there", nil, "isn't a Nyte", "random text")
+fails("NYTEFRAMES1:abcdef", nil, "another addon", "Nyte Frames string")
+fails("NLPT:1:abc:def", nil, "isn't a Nyte", "Paladin Toolkit string")
+fails(str:gsub("^NYTE1", "NYTE9"), nil, "newer version", "newer format")
+fails(str:sub(1, #str - 20), nil, "damaged", "cut off")
+fails(str:sub(1, 20), nil, nil, "only the header")
+fails(str:gsub(":(%x+):", ":00000000:", 1), nil, "checksum", "wrong checksum")
+fails("NYTE1:00000000:!!!!", nil, "damaged", "bad characters")
+fails("NYTE1:00000000:" .. string.rep("a", 3 * 1024 * 1024), nil, "too long", "huge string")
+
+-- fuzz: damage the string at random places; Import must never throw
+math.randomseed(12345)
+local alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()"
+local threw, wrongType = 0, 0
+for _ = 1, 300 do
+  local s = str
+  local mode = math.random(3)
+  local pos = math.random(#s)
+  if mode == 1 then
+    local c = math.random(#alphabet)
+    s = s:sub(1, pos - 1) .. alphabet:sub(c, c) .. s:sub(pos + 1)
+  elseif mode == 2 then
+    s = s:sub(1, pos - 1) .. s:sub(pos + 1)
+  else
+    s = s:sub(1, pos)
+  end
+  local ok, t, e = pcall(NC.Import, NC, s)
+  if not ok then threw = threw + 1
+  elseif not ((type(t) == "table") or (t == nil and type(e) == "string")) then wrongType = wrongType + 1 end
+end
+check(threw == 0, "fuzz: Import never threw (" .. threw .. " of 300 did)")
+check(wrongType == 0, "fuzz: always a table or nil + message")
+
+local bad, berr = NC:Export({ fn = function() end })
+check(bad == nil and type(berr) == "string", "Export of a function fails cleanly")
+check(select(1, NC:Export("x")) == nil, "Export of a non-table fails cleanly")
+
+-- profile export / import through a db
+local bagsDb = NC.dbs.NyteBags
+bagsDb.profile.size = 77
+bagsDb.profile.nested.a = 9
+local pstr = bagsDb:ExportProfile()
+check(type(pstr) == "string", "ExportProfile")
+local imported = bagsDb:ImportProfile(pstr, "From alt")
+local ip = _G.NyteBagsDB.profiles["From alt"]
+check(imported == "From alt" and ip.size == 77 and ip.nested.a == 9, "ImportProfile creates the profile")
+check(ip ~= bagsDb.profile and bagsDb.profileName ~= "From alt", "ImportProfile is a new table and doesn't switch")
+check(select(1, bagsDb:ImportProfile(pstr, "From alt")) == nil, "ImportProfile won't overwrite an existing name")
+local barsDb = NC.dbs.NyteBars
+local wrong, werr = barsDb:ImportProfile(pstr, "Nope")
+check(wrong == nil and werr:find("NyteBags"), "another addon's profile string refused")
+-- an older export missing new settings gets them from the defaults
+local old = NC:Export({ size = 3, _schema = 1 }, "NyteBags")
+bagsDb:ImportProfile(old, "Old")
+check(_G.NyteBagsDB.profiles.Old.size == 3 and _G.NyteBagsDB.profiles.Old.nested.b == 2, "import fills missing defaults")
+
+-- copy / paste window
+local accepted
+local w = NC:ShowTextWindow({ title = "T", text = "abc" })
+check(w.shown and w.editBox.text == "abc" and not w.accept.shown, "copy window shows text, no button")
+NC:ShowTextWindow({ title = "Paste", button = "Import", onAccept = function(t)
+  accepted = t
+  return false, "nope"
+end })
+check(w.accept.shown and w.editBox.text == "", "paste window")
+w.editBox.text = "pasted"
+w.accept.scripts.OnClick(w.accept)
+check(accepted == "pasted" and w.shown and w.status.text == "nope", "failed import keeps the window open with the message")
+
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

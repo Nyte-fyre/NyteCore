@@ -139,6 +139,40 @@ local function build(parent)
   allBtn:SetPoint("LEFT", resetBtn, "RIGHT", 6, 0)
   y = y - NC.style.buttonHeight - 14
 
+  place(NC:CreateHeader(parent, "Share", 560))
+  local exportBtn = NC:CreateButton(parent, "Export current", function()
+    local d = db()
+    local str, err = d:ExportProfile()
+    if not str then return say(err, true) end
+    NC:ShowTextWindow({
+      title = "Export: " .. d.addon .. " / " .. d:GetProfileName(),
+      note = "Press Ctrl+C to copy, then paste it on another character with Import.",
+      text = str,
+    })
+  end, 140)
+  exportBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+  local importBtn = NC:CreateButton(parent, "Import as new profile", function()
+    local d = db()
+    local name = nameBox.editBox:GetText() or ""
+    if name:gsub("%s", "") == "" then name = "Imported" end
+    NC:ShowTextWindow({
+      title = "Import into " .. d.addon,
+      note = "Paste an export string (Ctrl+V). It becomes the profile '" .. name
+        .. "' (type another name under New profile first to change it).",
+      button = "Import",
+      onAccept = function(text)
+        local n, err = d:ImportProfile(text, name)
+        if not n then return false, err end
+        d:SetProfile(n)
+        say("imported and switched to '" .. n .. "'.")
+        NC:RefreshSettings()
+        return true
+      end,
+    })
+  end, 170)
+  importBtn:SetPoint("LEFT", exportBtn, "RIGHT", 6, 0)
+  y = y - NC.style.buttonHeight - 14
+
   place(NC:CreateHeader(parent, "Delete", 560))
   place(NC:CreateDropdown(parent, "Profile", otherProfiles,
     function() return deleteName end, function(v) deleteName = v end, W), 0, 8)
