@@ -2,7 +2,7 @@
 ## Title: Nyte Core
 ## Notes: Shared look, settings window, movers and import/export for the Nyte UI addons.
 ## Author: Nyte
-## Version: 0.3.0
+## Version: 0.4.0
 ## X-License: MIT
 ## SavedVariables: NyteCoreDB
 ## SavedVariablesPerCharacter: NyteCoreCharDB
@@ -16,4 +16,5 @@ Widgets.lua
 Settings.lua
 DB.lua
 Profiles.lua
+Mover.lua
 Test.lua

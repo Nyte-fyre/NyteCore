@@ -369,6 +369,8 @@ end)
 -- from milestone 4, and the values of the /nyte demo tab.
 ---------------------------------------------------------------------------
 NC.CORE_DEFAULTS = {
+  movers = {},   -- [id] = { x, y } center offsets from UIParent
+  moverOptions = { grid = 16, showGrid = false, snapGrid = true, snap = true },
   demo = {
     enabled = true, compact = false, scale = 1, alpha = 0.8, spacing = 4,
     mode = "column", anchor = "TOPLEFT", name = "Nyte", note = "",

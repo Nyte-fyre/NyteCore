@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-11-30)
+Milestone 4: one mover system for every Nyte frame.
+- `RegisterMover(frame, id, defaultPoint, label)`, `SetMoversUnlocked(bool)`, `ResetMover(id)`; extras `ToggleMovers`, `ResetAllMovers`, `ApplyMover(id)`, `SetMoverEnabled(id, bool)`, `RegisterMoverCallback(fn)`. `defaultPoint` is a SetPoint list, or `{ point, x, y }`.
+- Unlocking shows a labeled overlay on every registered frame plus a control panel: drag, arrow keys nudge (Shift = 10), right-click resets, x/y boxes, grid on/off and size, snap to grid, snap to other frames' edges and centers (6 px), reset one / reset all (second click confirms).
+- Positions are saved per profile as center offsets (in NyteCoreDB), follow profile switches, and are converted to each frame's own scale. Frames are moved out of combat only; unlocking is refused in combat and combat start locks again.
+- Movers tab in `/nyte`: unlock button, snapping options, every frame with its position and a Reset button. `/nyte unlock`, `/nyte lock`, `/nyte reset <id>`.
+- The `/nytetest` frame is now a mover (its own drag removed).
+
 ## 0.3.0 (2026-11-29)
 Milestone 3: saved settings and profiles.
 - `NewDB(addonName, defaults [, opts])` on `<Addon>DB` (+ optional `<Addon>CharDB` backup), same layout as Nyte Frames: `{ schema, profiles, chars, global }`. Binds on the addon's ADDON_LOADED (or at once if it already loaded); `db.ready`, `db:OnReady(fn)`.

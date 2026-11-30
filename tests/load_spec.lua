@@ -58,6 +58,7 @@ local function region(kind)
       elseif k == "GetParent" then return self.parent
       elseif k == "GetEffectiveScale" then return self.scale or 1
       elseif k == "IsProtected" then return self.protected
+      elseif k == "GetCenter" then return self.cx, self.cy
       elseif k == "GetWidth" then return self.w
       elseif k == "GetHeight" then return self.h
       elseif k == "GetText" then return self.text
@@ -425,6 +426,106 @@ NC.db:SetProfile("Second")
 check(NC.db.profile.demo.scale == 1, "demo values are per profile")
 NC.db:SetProfile("Default")
 check(NC.db.profile.demo.scale == 1.5, "demo values come back")
+
+---------------------------------------------------------------------------
+-- Milestone 4: movers
+---------------------------------------------------------------------------
+UIParent.cx, UIParent.cy, UIParent.w, UIParent.h = 960, 540, 1920, 1080
+local Snap = NC.Snap
+local gx, gy = Snap.Compute(Snap.Rect(103, 50, 100, 40), {}, { grid = 16, snapGrid = true })
+check(gx == 98 and gy == 52, "grid snap lines the bottom-left up with the grid (got " .. gx .. "," .. gy .. ")")
+local ex, ey = Snap.Compute(Snap.Rect(103, 50, 100, 40), { Snap.Rect(200, 300, 100, 40) },
+  { grid = 16, snapGrid = true, snapElements = true, threshold = 6 })
+check(ex == 100 and ey == 52, "element snap (left edge to right edge... center) wins on x (got " .. ex .. "," .. ey .. ")")
+local nx, ny = Snap.Compute(Snap.Rect(10.4, -3.6, 50, 50), {}, {})
+check(nx == 10 and ny == -4, "no snapping just rounds")
+
+local mf = CreateFrame("Frame", "NyteTestBag", UIParent)
+mf:SetSize(100, 40)
+check(NC:RegisterMover(mf, "bags", { "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -20, 20 }, "Bags") == true, "RegisterMover ok")
+local p1 = mf.points[1]
+check(p1 and p1[1] == "BOTTOMRIGHT" and p1[2] == UIParent and p1[4] == -20, "default point applied")
+check(select(1, NC:RegisterMover(nil, "x")) == false and select(1, NC:RegisterMover(mf, "")) == false, "bad args refused")
+
+local scaled = CreateFrame("Frame", nil, UIParent)
+scaled:SetSize(50, 50)
+scaled.scale = 0.5
+NC:RegisterMover(scaled, "small", { "CENTER", 0, 0 }, "Small")
+check(scaled.points[1][1] == "CENTER" and scaled.points[1][2] == UIParent and scaled.points[1][4] == 0, "short default form")
+
+inCombat = true
+check(NC:SetMoversUnlocked(true) == false and not NC.moversUnlocked, "can't unlock in combat")
+inCombat = false
+check(NC:SetMoversUnlocked(true) and NC.moversUnlocked, "unlocked")
+local ov = NC.movers.bags.overlay
+check(ov and ov.shown and _G.NyteCoreMoverPanel.shown, "overlay and panel shown")
+check(ov.w == 100 and ov.h == 40, "overlay matches frame size")
+check(NC.movers.small.overlay.w == 40 and NC.movers.small.overlay.h == 25, "overlay size in UIParent units, min width 40")
+check(ov.text.text == "Bags", "overlay label")
+
+-- drag and drop with grid snapping
+NC.db.profile.moverOptions.showGrid = true
+NC.db.profile.moverOptions.snap = false
+ov.scripts.OnDragStart(ov)
+ov.cx, ov.cy = 960 + 103, 540 + 50
+ov.scripts.OnDragStop(ov)
+local saved = NC.db.profile.movers.bags
+check(saved and saved.x == 98 and saved.y == 52, "drop snaps and saves (got " .. tostring(saved and saved.x) .. "," .. tostring(saved and saved.y) .. ")")
+local fp = mf.points[1]
+check(#mf.points == 1 and fp[1] == "CENTER" and fp[2] == UIParent and fp[4] == 98 and fp[5] == 52, "frame moved to saved spot")
+
+-- scale conversion
+local sov = NC.movers.small.overlay
+sov.cx, sov.cy = 960 + 100, 540
+NC.db.profile.moverOptions.showGrid = false
+sov.scripts.OnDragStop(sov)
+check(scaled.points[1][4] == 200, "offset converted to the frame's own scale (got " .. tostring(scaled.points[1][4]) .. ")")
+
+-- arrow nudge on the selected mover
+ov.scripts.OnMouseDown(ov, "LeftButton")
+ov.cx, ov.cy = 960 + 98, 540 + 52
+ov.scripts.OnKeyDown(ov, "LEFT")
+check(NC.db.profile.movers.bags.x == 97, "arrow key nudges 1px")
+_G.IsShiftKeyDown = function() return true end
+ov.cx = 960 + 97
+ov.scripts.OnKeyDown(ov, "UP")
+check(NC.db.profile.movers.bags.y == 62, "shift+arrow nudges 10px")
+_G.IsShiftKeyDown = function() return false end
+
+-- per profile
+NC.db:SetProfile("Layout2")
+check(mf.points[1][1] == "BOTTOMRIGHT", "new profile uses the default position")
+NC.db:SetProfile("Default")
+check(mf.points[1][1] == "CENTER" and mf.points[1][4] == 97, "position comes back with the profile")
+
+-- right-click reset
+ov.scripts.OnMouseDown(ov, "RightButton")
+check(NC.db.profile.movers.bags == nil and mf.points[1][1] == "BOTTOMRIGHT", "right-click resets to default")
+
+-- combat locks; protected frames wait for combat to end
+ev.scripts.OnEvent(ev, "PLAYER_REGEN_DISABLED")
+check(not NC.moversUnlocked and not ov.shown and not _G.NyteCoreMoverPanel.shown, "combat start locks")
+local secure = CreateFrame("Button", nil, UIParent)
+secure.protected = true
+inCombat = true
+NC:RegisterMover(secure, "secure", { "TOP", 0, -10 }, "Secure")
+check(#secure.points == 0, "protected frame not moved in combat")
+inCombat = false
+ev.scripts.OnEvent(ev, "PLAYER_REGEN_ENABLED")
+check(secure.points[1] and secure.points[1][1] == "TOP", "protected frame placed after combat")
+
+-- disabled movers stay hidden; the tab builds
+NC:SetMoverEnabled("small", false)
+NC:SetMoversUnlocked(true)
+check(not NC.movers.small.overlay.shown and NC.movers.bags.overlay.shown, "disabled mover hidden while unlocked")
+NC:SetMoversUnlocked(false)
+NC.errors = {}
+NC:OpenSettings("movers")
+check(NC.modules.movers.page and #NC.errors == 0, "Movers tab builds: " .. tostring(NC.errors[1]))
+SlashCmdList.NYTECORE("unlock")
+check(NC.moversUnlocked, "/nyte unlock")
+SlashCmdList.NYTECORE("lock")
+check(not NC.moversUnlocked, "/nyte lock")
 
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

@@ -26,11 +26,7 @@ local function build()
   frame:SetPoint("CENTER")
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
-  frame:SetMovable(true)
   frame:EnableMouse(true)
-  frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   NC:StyleFrame(frame)
   tinsert(UISpecialFrames, "NyteCoreTestFrame") -- Escape closes it
 
@@ -107,9 +103,11 @@ local function build()
   end
   q:SetText("Quality: " .. table.concat(parts, " "))
 
-  local dim = NC:CreateText(frame, "Dim note text, 10 pt. Drag to move, Esc to close.", "small", "textDim")
+  local dim = NC:CreateText(frame, "Dim note text, 10 pt. /nyte unlock to move it, Esc to close.", "small", "textDim")
   dim:SetPoint("BOTTOMLEFT", pad, pad - 4)
   frame:Hide() -- new frames start shown; toggle() shows it
+  -- /nyte unlock moves it; its position is saved per profile
+  NC:RegisterMover(frame, "nytecore-test", { "CENTER", 0, 0 }, "Nyte UI style test")
 end
 
 local function toggle()
