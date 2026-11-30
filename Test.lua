@@ -120,17 +120,17 @@ NC.ToggleTestFrame = toggle
 
 ---------------------------------------------------------------------------
 -- /nyte demo: a dummy settings module that uses every widget. Its values
--- live only in this table (nothing is saved).
+-- are saved in NyteCore's own profile (profile.demo), so switching profiles
+-- on the Profiles tab visibly changes them.
 ---------------------------------------------------------------------------
-local demo = {
-  enabled = true, compact = false, scale = 1, alpha = 0.8, spacing = 4,
-  mode = "column", anchor = "TOPLEFT", name = "Nyte", note = "",
-  color = { 0.55, 0.49, 1 }, glow = { 1, 0.82, 0.25, 0.6 },
-}
 local ANCHORS = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT",
   "BOTTOM", "BOTTOMRIGHT", "Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5" }
 
 local function buildDemo(parent)
+  local demo = setmetatable({}, {
+    __index = function(_, k) return NC.db.profile.demo[k] end,
+    __newindex = function(_, k, v) NC.db.profile.demo[k] = v end,
+  })
   local function get(k) return function() return demo[k] end end
   local function set(k) return function(v) demo[k] = v end end
   local left = {

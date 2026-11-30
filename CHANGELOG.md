@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (2026-11-29)
+Milestone 3: saved settings and profiles.
+- `NewDB(addonName, defaults [, opts])` on `<Addon>DB` (+ optional `<Addon>CharDB` backup), same layout as Nyte Frames: `{ schema, profiles, chars, global }`. Binds on the addon's ADDON_LOADED (or at once if it already loaded); `db.ready`, `db:OnReady(fn)`.
+- `db:GetProfile()` (table, name), `GetProfileName`, `SetProfile` (creates from defaults), `ListProfiles`, `ResetProfile`, plus `NewProfile`, `CopyProfile`, `RenameProfile`, `DeleteProfile`, `RegisterCallback`, `Backup`. Copy and reset keep the same table.
+- Defaults merge only fills missing keys; saved values and unknown keys are never removed. Schema migrations (`opts.schema`, `opts.migrations`); unstamped profiles count as the file's old schema.
+- Forever bug guard: if the account file comes back empty, the active profile is restored from the character backup (written on logout) and the restore is announced.
+- Built-in Profiles tab: pick the addon, switch, create (defaults or copy), rename, copy into current, reset, delete (second click confirms), and "Use in every Nyte addon".
+- NyteCore now saves its own settings (`NyteCoreDB`, `NyteCoreCharDB`); the `/nyte demo` values live there, per profile.
+
 ## 0.2.0 (2026-11-29)
 Milestone 2: widgets and the shared settings window. Suite accent confirmed purple.
 - Widgets (plain frames, no Blizzard option templates or UIDropDownMenu): `CreatePanel`, `CreateButton`, `CreateCheck`, `CreateSlider` (Shift + wheel steps, plain wheel scrolls the page), `CreateDropdown` (styled list, 12 rows, wheel scrolls), `CreateEditBox` (Enter / leaving saves, Escape reverts), `CreateColorSwatch` (Blizzard color picker, live preview, cancel restores, optional alpha). Extras: `CreateHeader`, `StackWidgets`. Every value widget has `:Refresh()`.

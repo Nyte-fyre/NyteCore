@@ -328,5 +328,103 @@ NC.errors = {}
 SlashCmdList.NYTECORE("demo")
 check(NC.modules["nytecore-demo"] and NC.modules["nytecore-demo"].page, "demo module builds")
 check(#NC.errors == 0, "demo built without errors: " .. tostring(NC.errors[1]))
+---------------------------------------------------------------------------
+-- Milestone 3: DB + profiles
+---------------------------------------------------------------------------
+_G.GetUnitName = function() return "Nyte" end
+_G.GetRealmName = function() return "Forever" end
+_G.time = function() return 1000 end
+local timers = {}
+_G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local function addonLoaded(name) ev.scripts.OnEvent(ev, "ADDON_LOADED", name) end
+local KEY = "Nyte - Forever"
+
+check(NC.db and NC.db.ready == false, "NyteCore db waits for ADDON_LOADED")
+check(NC.db.profile.demo.scale == 1, "unbound db reads defaults")
+addonLoaded("NyteCore")
+check(NC.db.ready and type(_G.NyteCoreDB) == "table" and NC.db.profileName == "Default", "NyteCore db binds on ADDON_LOADED")
+
+local defaults = { size = 10, nested = { a = 1, b = 2 }, list = { "x" } }
+local events = {}
+local bags = NC:NewDB("NyteBags", defaults)
+bags:RegisterCallback(function(_, e) events[#events + 1] = e end)
+local readyRan
+bags:OnReady(function() readyRan = true end)
+check(not bags.ready and bags:SetProfile("X") == nil, "calls before load are refused")
+addonLoaded("NyteBags")
+check(bags.ready and readyRan and events[1] == "ready", "OnReady + ready callback")
+check(bags.profile.size == 10 and bags.profile.nested.b == 2, "defaults filled")
+check(bags.profile.nested ~= defaults.nested, "defaults are copied, not shared")
+check(_G.NyteBagsDB.chars[KEY] == "Default" and _G.NyteBagsCharDB.profileName == "Default", "character remembers its profile")
+check(NC:NewDB("NyteBags", {}) == bags, "NewDB twice returns the same db")
+
+bags.profile.size = 20
+local first = bags.profile
+check(bags:SetProfile("  Alt  ") == true and bags.profileName == "Alt", "SetProfile trims and creates")
+check(bags.profile.size == 10 and events[#events] == "switch", "new profile from defaults + switch event")
+check(table.concat(bags:ListProfiles(), ",") == "Alt,Default", "ListProfiles sorted")
+check(select(1, bags:SetProfile(string.rep("x", 40))) == nil, "long name refused")
+
+bags:SetProfile("Default")
+check(bags.profile == first and bags.profile.size == 20, "switch back keeps values")
+local ref = bags.profile
+check(bags:CopyProfile("Alt") and bags.profile == ref and ref.size == 10, "CopyProfile in place")
+ref.size = 33
+check(bags:ResetProfile() and bags.profile == ref and ref.size == 10, "ResetProfile in place")
+check(select(1, bags:DeleteProfile("Default")) == nil, "can't delete the profile in use")
+check(bags:RenameProfile("Default", "Main") == "Main" and bags.profileName == "Main"
+  and _G.NyteBagsDB.chars[KEY] == "Main", "rename follows the character")
+check(select(1, bags:RenameProfile("Main", "Alt")) == nil, "rename onto an existing name refused")
+local n = bags:NewProfile("Copy", "Main")
+check(n == "Copy" and _G.NyteBagsDB.profiles.Copy ~= bags.profile, "NewProfile copy is a new table")
+check(bags:DeleteProfile("Copy") and _G.NyteBagsDB.profiles.Copy == nil, "delete other profile")
+
+-- existing saved values survive; unknown keys are kept
+_G.NyteBarsDB = { profiles = { Bars = { size = 99, custom = "keep", nested = { a = 5 } }, Other = { size = 1 } },
+  chars = { [KEY] = "Bars" }, extra = "untouched" }
+local bars = NC:NewDB("NyteBars", defaults, { schema = 2, migrations = { [2] = function(p) p.migrated = true end } })
+addonLoaded("NyteBars")
+local bp = bars.profile
+check(bars.profileName == "Bars" and bp.size == 99 and bp.custom == "keep", "existing profile kept")
+check(bp.nested.a == 5 and bp.nested.b == 2, "nested defaults filled without overwriting")
+check(bp.migrated and bp._schema == 2, "migration ran")
+check(_G.NyteBarsDB.extra == "untouched", "other saved keys untouched")
+check(_G.NyteBarsDB.profiles.Other._schema == 1 and not _G.NyteBarsDB.profiles.Other.migrated, "unopened profile stamped old, not migrated yet")
+bars:SetProfile("Other")
+check(bars.profile.migrated, "unopened profile migrates when first used")
+
+-- account file missing: restore from the character backup
+_G.NyteRestoreDB = nil
+_G.NyteRestoreCharDB = { profileName = "Main", backup = { size = 5 } }
+printed = {}
+local rest = NC:NewDB("NyteRestore", defaults)
+addonLoaded("NyteRestore")
+check(rest.restoredFromCharacter and rest.profileName == "Main" and rest.profile.size == 5, "restored from character backup")
+check(printed[#printed] and printed[#printed]:find("restored"), "restore is announced")
+
+-- logout writes backups
+rest.profile.size = 6
+ev.scripts.OnEvent(ev, "PLAYER_LOGOUT")
+check(_G.NyteRestoreCharDB.backup.size == 6 and _G.NyteRestoreCharDB.backup ~= rest.profile
+  and _G.NyteRestoreCharDB.savedAt == 1000, "logout backup")
+
+-- addon that loaded before NyteCore
+_G.C_AddOns = { IsAddOnLoaded = function(name) return name == "Early", name == "Early" end }
+local early = NC:NewDB("Early", defaults)
+check(early.ready, "already-loaded addon binds immediately")
+
+-- profiles tab
+NC.errors = {}
+check(NC.modules.profiles ~= nil, "Profiles tab registered")
+NC:OpenSettings("profiles")
+check(NC.modules.profiles.page and #NC.errors == 0, "Profiles tab builds: " .. tostring(NC.errors[1]))
+
+-- demo values live in NyteCore's profile
+NC.db.profile.demo.scale = 1.5
+NC.db:SetProfile("Second")
+check(NC.db.profile.demo.scale == 1, "demo values are per profile")
+NC.db:SetProfile("Default")
+check(NC.db.profile.demo.scale == 1.5, "demo values come back")
+
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures
