@@ -96,21 +96,22 @@ local function fire(f, script, ...)
 end
 
 ---------------------------------------------------------------------------
--- Load the addon in .toc order with a shared private table
+-- Load standalone NyteCore through embed.xml, then log in (the election)
 ---------------------------------------------------------------------------
 local ns = {}
-for line in io.lines(ROOT .. "/NyteCore.toc") do
-  local file = line:match("^([%w_\\/]+%.lua)%s*$")
-  if file then
-    local chunk = assert(loadfile(ROOT .. "/" .. file:gsub("\\", "/")))
-    chunk("NyteCore", ns)
-  end
+for file in io.open(ROOT .. "/embed.xml"):read("*a"):gmatch('<Script file="([^"]+)"') do
+  local chunk = assert(loadfile(ROOT .. "/" .. file:gsub("\\", "/")))
+  chunk("NyteCore", ns)
 end
+check(_G.NyteCore == nil, "nothing exists before PLAYER_LOGIN")
+local driver = _G.NyteCoreCandidates.driver
+driver.scripts.OnEvent(driver, "PLAYER_LOGIN")
 local NC = _G.NyteCore
 local ev = NC.eventFrame
 
-check(NC == ns, "NyteCore global is the private table")
-check(NC.version == 1, "version is 1")
+check(NC == _G.NyteCoreCandidates.winner and ns.NyteCoreCopy, "standalone copy elected")
+check(NC.version == 1 and NC.BUILD == 6 and NC.release == "0.6.0", "version is 1, build 6")
+check(NC.path == "Interface\\AddOns\\NyteCore\\" and NC.embedded == false, "standalone path")
 
 -- style tokens from the contract
 local s = NC.style
@@ -340,10 +341,7 @@ _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 local function addonLoaded(name) ev.scripts.OnEvent(ev, "ADDON_LOADED", name) end
 local KEY = "Nyte - Forever"
 
-check(NC.db and NC.db.ready == false, "NyteCore db waits for ADDON_LOADED")
-check(NC.db.profile.demo.scale == 1, "unbound db reads defaults")
-addonLoaded("NyteCore")
-check(NC.db.ready and type(_G.NyteCoreDB) == "table" and NC.db.profileName == "Default", "NyteCore db binds on ADDON_LOADED")
+check(NC.db == nil and _G.NyteCoreDB == nil and #NC.dbOrder == 0, "NyteCore keeps no SavedVariables of its own")
 
 local defaults = { size = 10, nested = { a = 1, b = 2 }, list = { "x" } }
 local events = {}
@@ -420,12 +418,21 @@ check(NC.modules.profiles ~= nil, "Profiles tab registered")
 NC:OpenSettings("profiles")
 check(NC.modules.profiles.page and #NC.errors == 0, "Profiles tab builds: " .. tostring(NC.errors[1]))
 
--- demo values live in NyteCore's profile
-NC.db.profile.demo.scale = 1.5
-NC.db:SetProfile("Second")
-check(NC.db.profile.demo.scale == 1, "demo values are per profile")
-NC.db:SetProfile("Default")
-check(NC.db.profile.demo.scale == 1.5, "demo values come back")
+-- one profile for the whole suite
+for _, name in ipairs(NC.dbOrder) do NC.dbs[name]:SetProfile("Default") end
+check(NC:GetSuiteProfile() == "Default", "suite profile")
+NC.dbs.NyteBars:SetProfile("Bars")
+check(select(2, NC:GetSuiteProfile()) == true, "mixed profiles detected")
+check(NC:SetProfileAll("Raid") == true, "SetProfileAll")
+local allRaid = true
+for _, name in ipairs(NC.dbOrder) do if NC.dbs[name].profileName ~= "Raid" then allRaid = false end end
+check(allRaid and select(2, NC:GetSuiteProfile()) == false, "every db switched together")
+local names = table.concat(NC:ListAllProfiles(), ",")
+check(names:find("Raid") and names:find("Bars") and names:find("Main"), "ListAllProfiles is the union (" .. names .. ")")
+NC:SetProfileAll("Default")
+
+-- shared UI state lives in every db's global, one table
+check(_G.NyteBagsDB.global.nyteCoreUI == NC.ui and _G.NyteBarsDB.global.nyteCoreUI == NC.ui, "UI state stored in each db")
 
 ---------------------------------------------------------------------------
 -- Milestone 4: movers
@@ -442,7 +449,8 @@ check(nx == 10 and ny == -4, "no snapping just rounds")
 
 local mf = CreateFrame("Frame", "NyteTestBag", UIParent)
 mf:SetSize(100, 40)
-check(NC:RegisterMover(mf, "bags", { "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -20, 20 }, "Bags") == true, "RegisterMover ok")
+local BAGS = NC.dbs.NyteBags
+check(NC:RegisterMover(mf, "bags", { "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -20, 20 }, "Bags", BAGS) == true, "RegisterMover ok")
 local p1 = mf.points[1]
 check(p1 and p1[1] == "BOTTOMRIGHT" and p1[2] == UIParent and p1[4] == -20, "default point applied")
 check(select(1, NC:RegisterMover(nil, "x")) == false and select(1, NC:RegisterMover(mf, "")) == false, "bad args refused")
@@ -450,7 +458,7 @@ check(select(1, NC:RegisterMover(nil, "x")) == false and select(1, NC:RegisterMo
 local scaled = CreateFrame("Frame", nil, UIParent)
 scaled:SetSize(50, 50)
 scaled.scale = 0.5
-NC:RegisterMover(scaled, "small", { "CENTER", 0, 0 }, "Small")
+NC:RegisterMover(scaled, "small", { "CENTER", 0, 0 }, "Small", "NyteBags")
 check(scaled.points[1][1] == "CENTER" and scaled.points[1][2] == UIParent and scaled.points[1][4] == 0, "short default form")
 
 inCombat = true
@@ -464,12 +472,12 @@ check(NC.movers.small.overlay.w == 40 and NC.movers.small.overlay.h == 25, "over
 check(ov.text.text == "Bags", "overlay label")
 
 -- drag and drop with grid snapping
-NC.db.profile.moverOptions.showGrid = true
-NC.db.profile.moverOptions.snap = false
+NC.ui.moverOptions.showGrid = true
+NC.ui.moverOptions.snap = false
 ov.scripts.OnDragStart(ov)
 ov.cx, ov.cy = 960 + 103, 540 + 50
 ov.scripts.OnDragStop(ov)
-local saved = NC.db.profile.movers.bags
+local saved = BAGS.profile.nyteMovers.bags
 check(saved and saved.x == 98 and saved.y == 52, "drop snaps and saves (got " .. tostring(saved and saved.x) .. "," .. tostring(saved and saved.y) .. ")")
 local fp = mf.points[1]
 check(#mf.points == 1 and fp[1] == "CENTER" and fp[2] == UIParent and fp[4] == 98 and fp[5] == 52, "frame moved to saved spot")
@@ -477,7 +485,7 @@ check(#mf.points == 1 and fp[1] == "CENTER" and fp[2] == UIParent and fp[4] == 9
 -- scale conversion
 local sov = NC.movers.small.overlay
 sov.cx, sov.cy = 960 + 100, 540
-NC.db.profile.moverOptions.showGrid = false
+NC.ui.moverOptions.showGrid = false
 sov.scripts.OnDragStop(sov)
 check(scaled.points[1][4] == 200, "offset converted to the frame's own scale (got " .. tostring(scaled.points[1][4]) .. ")")
 
@@ -485,22 +493,22 @@ check(scaled.points[1][4] == 200, "offset converted to the frame's own scale (go
 ov.scripts.OnMouseDown(ov, "LeftButton")
 ov.cx, ov.cy = 960 + 98, 540 + 52
 ov.scripts.OnKeyDown(ov, "LEFT")
-check(NC.db.profile.movers.bags.x == 97, "arrow key nudges 1px")
+check(BAGS.profile.nyteMovers.bags.x == 97, "arrow key nudges 1px")
 _G.IsShiftKeyDown = function() return true end
 ov.cx = 960 + 97
 ov.scripts.OnKeyDown(ov, "UP")
-check(NC.db.profile.movers.bags.y == 62, "shift+arrow nudges 10px")
+check(BAGS.profile.nyteMovers.bags.y == 62, "shift+arrow nudges 10px")
 _G.IsShiftKeyDown = function() return false end
 
 -- per profile
-NC.db:SetProfile("Layout2")
+BAGS:SetProfile("Layout2")
 check(mf.points[1][1] == "BOTTOMRIGHT", "new profile uses the default position")
-NC.db:SetProfile("Default")
+BAGS:SetProfile("Default")
 check(mf.points[1][1] == "CENTER" and mf.points[1][4] == 97, "position comes back with the profile")
 
 -- right-click reset
 ov.scripts.OnMouseDown(ov, "RightButton")
-check(NC.db.profile.movers.bags == nil and mf.points[1][1] == "BOTTOMRIGHT", "right-click resets to default")
+check(BAGS.profile.nyteMovers.bags == nil and mf.points[1][1] == "BOTTOMRIGHT", "right-click resets to default")
 
 -- combat locks; protected frames wait for combat to end
 ev.scripts.OnEvent(ev, "PLAYER_REGEN_DISABLED")
@@ -508,7 +516,7 @@ check(not NC.moversUnlocked and not ov.shown and not _G.NyteCoreMoverPanel.shown
 local secure = CreateFrame("Button", nil, UIParent)
 secure.protected = true
 inCombat = true
-NC:RegisterMover(secure, "secure", { "TOP", 0, -10 }, "Secure")
+NC:RegisterMover(secure, "secure", { "TOP", 0, -10 }, "Secure", false)
 check(#secure.points == 0, "protected frame not moved in combat")
 inCombat = false
 ev.scripts.OnEvent(ev, "PLAYER_REGEN_ENABLED")

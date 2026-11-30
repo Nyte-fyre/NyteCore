@@ -1,0 +1,15 @@
+package-as: NyteCore
+
+# Also applies when another addon pulls NyteCore in as an external
+# (Libs/NyteCore): only the runtime files ship.
+ignore:
+  - tests
+  - tools
+  - docs
+  - private
+  - CLAUDE.md
+  - .gitignore
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

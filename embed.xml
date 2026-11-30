@@ -1,0 +1,21 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <!--
+    NyteCore, in load order. Embedded:  Libs\NyteCore\embed.xml in the consumer's .toc.
+    Standalone: NyteCore.toc lists this file. Version.lua must be the first NyteCore
+    file and Boot.lua the last; see docs/embedding.md.
+  -->
+  <Script file="Libs\LibStub\LibStub.lua"/>
+  <Script file="Libs\LibSerialize\LibSerialize.lua"/>
+  <Script file="Libs\LibDeflate\LibDeflate.lua"/>
+  <Script file="Version.lua"/>
+  <Script file="Core.lua"/>
+  <Script file="Style.lua"/>
+  <Script file="Widgets.lua"/>
+  <Script file="Settings.lua"/>
+  <Script file="DB.lua"/>
+  <Script file="Profiles.lua"/>
+  <Script file="Mover.lua"/>
+  <Script file="Serialize.lua"/>
+  <Script file="Test.lua"/>
+  <Script file="Boot.lua"/>
+</Ui>
