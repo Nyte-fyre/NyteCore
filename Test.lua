@@ -118,6 +118,72 @@ local function toggle()
 end
 NC.ToggleTestFrame = toggle
 
+---------------------------------------------------------------------------
+-- /nyte demo: a dummy settings module that uses every widget. Its values
+-- live only in this table (nothing is saved).
+---------------------------------------------------------------------------
+local demo = {
+  enabled = true, compact = false, scale = 1, alpha = 0.8, spacing = 4,
+  mode = "column", anchor = "TOPLEFT", name = "Nyte", note = "",
+  color = { 0.55, 0.49, 1 }, glow = { 1, 0.82, 0.25, 0.6 },
+}
+local ANCHORS = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT",
+  "BOTTOM", "BOTTOMRIGHT", "Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5" }
+
+local function buildDemo(parent)
+  local function get(k) return function() return demo[k] end end
+  local function set(k) return function(v) demo[k] = v end end
+  local left = {
+    NC:CreateHeader(parent, "Toggles", 260),
+    NC:CreateCheck(parent, "Enabled", get("enabled"), set("enabled")),
+    NC:CreateCheck(parent, "Compact layout", get("compact"), set("compact")),
+    NC:CreateHeader(parent, "Sliders (Shift + wheel steps)", 260),
+    NC:CreateSlider(parent, "Scale", 0.5, 2, 0.05, get("scale"), set("scale"), 250),
+    NC:CreateSlider(parent, "Opacity", 0, 1, 0.1, get("alpha"), set("alpha"), 250),
+    NC:CreateSlider(parent, "Spacing", 0, 20, 1, get("spacing"), set("spacing"), 250),
+    NC:CreateHeader(parent, "Buttons", 260),
+  }
+  local y = NC:StackWidgets(parent, left, 0, 0)
+  local b1 = NC:CreateButton(parent, "Print values", function()
+    NC:Print(string.format("enabled=%s scale=%s mode=%s anchor=%s name=%s",
+      tostring(demo.enabled), tostring(demo.scale), demo.mode, demo.anchor, demo.name))
+  end)
+  b1:SetPoint("TOPLEFT", 0, y)
+  local b2 = NC:CreateButton(parent, "Disabled")
+  b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+  b2:Disable()
+  b2:NyteRefresh()
+
+  local right = {
+    NC:CreateHeader(parent, "Choices", 270),
+    NC:CreateDropdown(parent, "Layout", function()
+      return { { "column", "Column" }, { "row", "Row" }, { "grid", "Grid" } }
+    end, get("mode"), set("mode"), 270),
+    NC:CreateDropdown(parent, "Anchor (scrolls)", function() return ANCHORS end, get("anchor"), set("anchor"), 270),
+    NC:CreateHeader(parent, "Text", 270),
+    NC:CreateEditBox(parent, "Name", get("name"), set("name"), 270),
+    NC:CreateEditBox(parent, "Note", get("note"), set("note"), 270),
+    NC:CreateHeader(parent, "Colors", 270),
+    NC:CreateColorSwatch(parent, "Accent",
+      function() return demo.color[1], demo.color[2], demo.color[3] end,
+      function(r, g, b) demo.color = { r, g, b } end, 270),
+    NC:CreateColorSwatch(parent, "Glow (with alpha)",
+      function() return demo.glow[1], demo.glow[2], demo.glow[3], demo.glow[4] end,
+      function(r, g, b, a) demo.glow = { r, g, b, a } end, 270),
+  }
+  NC:StackWidgets(parent, right, 290, 0)
+
+  -- tall filler so the page scrolls
+  local tall = NC:CreateText(parent, "Bottom of the demo page: if you can read this by scrolling, scrolling works.", "small", "textDim")
+  tall:SetPoint("TOPLEFT", 0, -620)
+end
+
+NC:RegisterCommand("demo", function()
+  NC:RegisterModule("nytecore-demo", { title = "Widget demo", order = 999, build = buildDemo })
+  NC:OpenSettings("nytecore-demo")
+end, "add the widget demo tab and open it")
+NC.BuildDemo = buildDemo
+
 SLASH_NYTECORETEST1 = "/nytetest"
 SlashCmdList.NYTECORETEST = toggle
 NC:RegisterCommand("test", toggle, "show the style test frame (/nytetest)")

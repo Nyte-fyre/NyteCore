@@ -50,12 +50,25 @@ local function region(kind)
         self.hooks[a[1]] = self.hooks[a[1]] or {}
         table.insert(self.hooks[a[1]], a[2])
       elseif k == "CreateTexture" then
-        local t = region("Texture") t.parent = self return t
+        local t = region("Texture") t.parent = self
+        self.regions = self.regions or {} table.insert(self.regions, t) return t
       elseif k == "CreateFontString" then
-        local t = region("FontString") t.parent = self return t
+        local t = region("FontString") t.parent = self
+        self.regions = self.regions or {} table.insert(self.regions, t) return t
       elseif k == "GetParent" then return self.parent
       elseif k == "GetEffectiveScale" then return self.scale or 1
       elseif k == "IsProtected" then return self.protected
+      elseif k == "GetWidth" then return self.w
+      elseif k == "GetHeight" then return self.h
+      elseif k == "GetText" then return self.text
+      elseif k == "SetValue" then self.value = a[1]
+      elseif k == "GetValue" then return self.value
+      elseif k == "SetThumbTexture" then self.thumb = region("Texture")
+      elseif k == "GetThumbTexture" then return self.thumb
+      elseif k == "SetVerticalScroll" then self.vscroll = a[1]
+      elseif k == "ClearFocus" then if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+      elseif k == "GetChildren" then return unpack(self.children or {})
+      elseif k == "GetRegions" then return unpack(self.regions or {})
       elseif k == "IsEnabled" then return not self.disabled
       elseif k == "Disable" then self.disabled = true
       elseif k == "Enable" then self.disabled = false
@@ -70,6 +83,7 @@ end
 _G.CreateFrame = function(kind, name, parent)
   local f = region(kind)
   f.parent = parent
+  if parent then parent.children = parent.children or {} table.insert(parent.children, f) end
   if name then _G[name] = f end
   return f
 end
@@ -189,12 +203,130 @@ check(qr == 0.12 and qg == 1, "QualityColor fallback")
 check(select("#", NC:QualityColor("junk")) == 3, "QualityColor bad input")
 
 -- slash
-SlashCmdList.NYTECORE("")
-check(printed[#printed] and printed[#printed]:find("/nyte"), "/nyte prints help")
+SlashCmdList.NYTECORE("help")
+check(printed[#printed] and printed[#printed]:find("/nyte"), "/nyte help prints help")
 SlashCmdList.NYTECORETEST()
 check(_G.NyteCoreTestFrame and _G.NyteCoreTestFrame.shown, "/nytetest shows the frame")
 SlashCmdList.NYTECORETEST()
 check(not _G.NyteCoreTestFrame.shown, "/nytetest toggles off")
 
+---------------------------------------------------------------------------
+-- Milestone 2: widgets
+---------------------------------------------------------------------------
+local P = CreateFrame("Frame")
+local state = { on = false, v = 5, mode = "a", name = "x", r = 1, g = 0, b = 0, a = nil }
+
+local chk = NC:CreateCheck(P, "On", function() return state.on end, function(v) state.on = v end)
+check(chk.mark.shown == false, "check starts unchecked")
+chk.scripts.OnClick(chk)
+check(state.on == true and chk.mark.shown == true, "check toggles and refreshes")
+
+local sl = NC:CreateSlider(P, "V", 0, 10, 0.5, function() return state.v end, function(v) state.v = v end)
+check(sl.value.text == "5.0", "slider shows value with step decimals (got " .. tostring(sl.value.text) .. ")")
+sl.slider.scripts.OnValueChanged(sl.slider, 7.3)
+check(state.v == 7.5, "slider rounds to step (got " .. tostring(state.v) .. ")")
+_G.IsShiftKeyDown = function() return true end
+sl.slider.scripts.OnMouseWheel(sl.slider, 1)
+check(state.v == 8, "shift+wheel steps the slider")
+sl.slider.scripts.OnMouseWheel(sl.slider, 10)
+check(state.v == 10, "slider clamps to max")
+_G.IsShiftKeyDown = function() return false end
+
+local dd = NC:CreateDropdown(P, "Mode", function() return { { "a", "Alpha" }, { value = "b", text = "Beta" }, "c" } end,
+  function() return state.mode end, function(v) state.mode = v end)
+check(dd.button.nyteText.text == "Alpha", "dropdown shows current item text")
+dd.button.scripts.OnClick(dd.button)
+check(dd.list and dd.list.shown and #dd.list.items == 3, "dropdown opens list with 3 items")
+dd.list.rows[2].scripts.OnClick(dd.list.rows[2])
+check(state.mode == "b" and dd.button.nyteText.text == "Beta" and not dd.list.shown, "dropdown select sets value and closes")
+dd.button.scripts.OnClick(dd.button)
+dd.scripts.OnHide(dd)
+check(not dd.list.shown, "dropdown list closes when its row hides")
+local many = {}
+for i = 1, 30 do many[i] = "item" .. i end
+local dd2 = NC:CreateDropdown(P, "Many", function() return many end, function() return "item25" end, function() end)
+dd2.button.scripts.OnClick(dd2.button)
+check(#dd2.list.rows == 12 and dd2.list.offset > 0, "long dropdown caps at 12 rows and scrolls to current")
+
+local eb = NC:CreateEditBox(P, "Name", function() return state.name end, function(v) state.name = v end)
+check(eb.editBox.text == "x", "edit box shows value")
+eb.editBox.scripts.OnEditFocusGained(eb.editBox)
+eb.editBox.text = "hello"
+eb.editBox.scripts.OnEnterPressed(eb.editBox)
+check(state.name == "hello", "edit box Enter saves")
+eb.editBox.scripts.OnEditFocusGained(eb.editBox)
+eb.editBox.text = "nope"
+eb.editBox.scripts.OnEscapePressed(eb.editBox)
+check(state.name == "hello" and eb.editBox.text == "hello", "edit box Escape reverts")
+
+local picked
+_G.ColorPickerFrame = {
+  SetupColorPickerAndShow = function(self, info) picked = info end,
+  GetColorRGB = function() return 0, 1, 0 end,
+  GetColorAlpha = function() return 0.5 end,
+}
+local cs = NC:CreateColorSwatch(P, "Col", function() return state.r, state.g, state.b, state.a end,
+  function(r, g, b, a) state.r, state.g, state.b, state.a = r, g, b, a end)
+check(cs.swatch.color.color[1] == 1, "swatch shows color")
+cs.swatch.scripts.OnClick(cs.swatch)
+check(picked and picked.hasOpacity == false, "picker opened without opacity")
+picked.swatchFunc()
+check(state.g == 1 and state.r == 0 and state.a == nil, "picker change applies live")
+picked.cancelFunc()
+check(state.r == 1 and state.g == 0, "picker cancel restores")
+state.a = 0.8
+cs.swatch.scripts.OnClick(cs.swatch)
+check(picked.hasOpacity == true and picked.opacity == 0.8, "picker with opacity")
+picked.opacityFunc()
+check(state.a == 0.5, "opacity read back")
+
+local btn = NC:CreateButton(P, "Go", function() state.clicked = true end)
+btn.scripts.OnClick(btn)
+check(state.clicked and btn.h == 22, "button click + height")
+local hdr = NC:CreateHeader(P, "Head")
+local y = NC:StackWidgets(P, { hdr, chk, sl }, 0, 0)
+check(y == -(20 + 6 + 20 + 6 + 32 + 6), "StackWidgets uses heights (got " .. y .. ")")
+
+---------------------------------------------------------------------------
+-- Milestone 2: settings window
+---------------------------------------------------------------------------
+local built = 0
+local okReg = NC:RegisterModule("one", { title = "One", order = 10, build = function(parent)
+  built = built + 1
+  local w = NC:CreateCheck(parent, "x", function() return state.on end, function(v) state.on = v end)
+  w:SetPoint("TOPLEFT")
+  return 200
+end })
+check(okReg == true, "RegisterModule ok")
+check(select(1, NC:RegisterModule("bad", {})) == false, "RegisterModule rejects missing build")
+check(select(1, NC:RegisterModule(nil, { build = function() end })) == false, "RegisterModule rejects bad id")
+
+SlashCmdList.NYTECORE("")
+local win = _G.NyteCoreSettings
+check(win and win.shown, "/nyte opens the settings window")
+check(built == 1 and NC.modules.one.page, "first tab built on open")
+check(NC.modules.one.tab.nyteSelected, "first tab selected")
+
+NC:RegisterModule("two", { title = "Two", order = 5, build = function()
+  error("broken page")
+end })
+check(NC.modules.two.tab ~= nil, "module registered after build gets a tab")
+NC:OpenSettings("two")
+check(NC.modules.two.page and NC.errors[#NC.errors]:find("broken page"), "broken build caught and shown")
+check(NC.modules.one.page.scroll.shown == false, "other page hidden")
+NC:OpenSettings("one")
+check(built == 1, "page built only once")
+check(NC.modules.one.page.content.h == 200, "build return value sets content height")
+
+ev.scripts.OnEvent(ev, "PLAYER_REGEN_DISABLED")
+check(not win.shown, "window hides when combat starts")
+inCombat = true
+check(NC:OpenSettings() == false and not win.shown, "won't open in combat")
+inCombat = false
+
+NC.errors = {}
+SlashCmdList.NYTECORE("demo")
+check(NC.modules["nytecore-demo"] and NC.modules["nytecore-demo"].page, "demo module builds")
+check(#NC.errors == 0, "demo built without errors: " .. tostring(NC.errors[1]))
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures
