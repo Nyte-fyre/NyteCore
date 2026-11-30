@@ -1,0 +1,5 @@
+CLAUDE.md
+private/
+docs/
+__pycache__/
+*.pyc
