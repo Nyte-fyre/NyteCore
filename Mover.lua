@@ -1,22 +1,50 @@
 -- Mover.lua: one unlock / drag / snap / reset system for every Nyte frame.
 --
---   NyteCore:RegisterMover(frame, id, defaultPoint, label, ownerDb)
+--   NyteCore:RegisterMover(frame, id, defaultPoint, label, ownerDb [, opts])
 --   NyteCore:SetMoversUnlocked(true | false)
 --   NyteCore:ResetMover(id)
 --
 -- defaultPoint is a SetPoint argument list:
 --   { "TOPLEFT", UIParent, "TOPLEFT", 20, -20 }  (relativeTo may be a frame,
 --   a global frame name or nil for UIParent)   or the short form { "CENTER", x, y }.
+-- A default relative to another frame (e.g. party under the player frame)
+-- stays relative to it until the mover is first dragged; that's supported.
+--
+-- opts (all optional, build 8+):
+--   anchor   = "TOPLEFT" | "TOP" | ... | "CENTER" (default): the point that is
+--              saved and stays put when the frame changes size. Positions saved
+--              by an older build (by the center) are converted once.
+--   scale    = true: the mover also saves the frame's scale (mouse wheel on the
+--              overlay, the Scale box, NyteCore:SetMoverScale). minScale /
+--              maxScale (default 0.5 / 2).
+--   sets     = true: positions are kept per "set" (e.g. per spec); the addon
+--              picks the set with NyteCore:SetMoverSet(owner, name). A set with
+--              nothing saved yet uses the mover's normal position.
+--   onMove   = fn(id, x, y, point, dragging): after every save, and live while
+--              dragging (dragging = true, ~20 times a second).
+--   labelFn  = fn(id) -> string: overlay label, re-read whenever it's placed.
+--   noSnapTo = true (nothing snaps to this mover) or { id = true, ... } (this
+--              mover doesn't snap to those).
+--   resize   = { minW, minH, maxW, maxH, onResize = fn(w, h) }: a size grip
+--              on the overlay plus W / H boxes. onResize gets the new size in
+--              the frame's own units; the addon resizes the frame and saves the
+--              size itself. The anchor corner stays put.
+--   get / set = fn(id, key) -> pos / fn(id, pos, key): your own storage
+--              instead of profile.nyteMovers. key is the id, or id.."@"..set.
 --
 -- While unlocked every registered frame gets a plain (non-secure) overlay:
 -- drag it, arrow keys nudge it (Shift = 10 px), right-click resets it. It
 -- snaps to the grid and to other frames' edges and centers. Positions are
--- saved per profile of the owning addon (its db: profile.nyteMovers[id]) as CENTER offsets from
--- UIParent and applied to the real frame out of combat, so secure frames
--- are safe. Unlocking is refused in combat and combat start locks again.
+-- saved per profile of the owning addon (its db: profile.nyteMovers[id]) as
+-- { x, y [, point] [, scale] }: the offset of `point` (default CENTER) from
+-- UIParent's center, in UIParent units. They are applied to the real frame
+-- out of combat, so secure frames are safe. Unlocking is refused in combat
+-- and combat start locks again.
 --
 -- Once registered, NyteCore owns the frame's position: the addon should not
 -- SetPoint it again. After rebuilding a frame, call NyteCore:ApplyMover(id).
+-- To move it from code, use NyteCore:SetMoverPosition / SaveMoverFromFrame;
+-- never write profile.nyteMovers yourself.
 local copy = select(2, ...).NyteCoreCopy
 copy.files[#copy.files + 1] = function(NC)
   local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -25,10 +53,18 @@ copy.files[#copy.files + 1] = function(NC)
   local movers, moverOrder = {}, {}
   local selected, panel, grid
   local callbacks = {}
+  local moverSets = {} -- owner key -> current set name
   NC.movers = movers
   NC.moversUnlocked = false
 
   local function round(v) return math.floor(v + 0.5) end
+
+  -- fraction of the width / height where each point sits (0 = left / bottom)
+  local FRAC = {
+    TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 },
+    LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 }, RIGHT = { 1, 0.5 },
+    BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
+  }
 
   -- A mover's position lives in the db of the addon that registered it
   -- (profile.nyteMovers[id]), so it follows that addon's profile. Movers
@@ -42,6 +78,11 @@ copy.files[#copy.files + 1] = function(NC)
     return nil
   end
 
+  local function ownerKey(o)
+    if type(o) == "table" then return o.addon or o end
+    return o
+  end
+
   -- Reads don't add anything to the owner's profile; only a save does.
   local function store(m, forWrite)
     local db = ownerDb(m)
@@ -52,6 +93,50 @@ copy.files[#copy.files + 1] = function(NC)
       p.nyteMovers = {}
     end
     return p.nyteMovers
+  end
+
+  local function keyOf(m)
+    if m.sets then
+      local s = moverSets[ownerKey(m.owner)]
+      if s then return m.id .. "@" .. s end
+    end
+    return m.id
+  end
+
+  local function rawRead(m, key)
+    if m.get then
+      local ok, pos = pcall(m.get, m.id, key)
+      if not ok then NC:Error("mover get " .. m.id, pos) return nil end
+      return pos
+    end
+    return store(m)[key]
+  end
+
+  local function rawWrite(m, key, pos)
+    if m.set then
+      local ok, err = pcall(m.set, m.id, pos, key)
+      if not ok then NC:Error("mover set " .. m.id, err) end
+      return
+    end
+    if pos == nil then
+      local t = store(m)
+      if t[key] ~= nil then t[key] = nil end
+    else
+      store(m, true)[key] = pos
+    end
+  end
+
+  local function validPos(pos)
+    return type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number"
+  end
+
+  -- The saved position for the current set (falling back to the plain id),
+  -- or nil for "use the default".
+  local function readPos(m)
+    local key = keyOf(m)
+    local pos = rawRead(m, key)
+    if not validPos(pos) and key ~= m.id then pos = rawRead(m, m.id) end
+    return validPos(pos) and pos or nil
   end
 
   local function options()
@@ -116,14 +201,38 @@ copy.files[#copy.files + 1] = function(NC)
     return fs, us
   end
 
-  -- frame size in UIParent units
-  local function sizeOf(m)
+  -- frame size in UIParent units (raw = without the overlay's minimum)
+  local function sizeOf(m, raw)
     local f = m.frame
     local fs, us = scales(f)
     local w, h = f:GetWidth(), f:GetHeight()
     w = (type(w) == "number" and w or 0) * fs / us
     h = (type(h) == "number" and h or 0) * fs / us
+    if raw then return w, h end
     return math.max(MIN_W, w), math.max(MIN_H, h)
+  end
+
+  -- center of a frame whose `point` sits at x, y (w, h: its size)
+  local function centerFrom(x, y, point, w, h)
+    local f = FRAC[point or "CENTER"] or FRAC.CENTER
+    return x - w * (f[1] - 0.5), y - h * (f[2] - 0.5)
+  end
+
+  -- where `point` sits for a frame centered at cx, cy
+  local function pointFrom(cx, cy, point, w, h)
+    local f = FRAC[point or "CENTER"] or FRAC.CENTER
+    return cx + w * (f[1] - 0.5), cy + h * (f[2] - 0.5)
+  end
+
+  -- a position table for the mover's anchor, keeping any saved scale
+  local function makePos(m, cx, cy, scale)
+    local w, h = sizeOf(m, true)
+    local point = m.anchor
+    local x, y = pointFrom(cx, cy, point, w, h)
+    local pos = { x = round(x), y = round(y) }
+    if point and point ~= "CENTER" then pos.point = point end
+    pos.scale = scale
+    return pos
   end
 
   local function normalizeDefault(def)
@@ -137,19 +246,47 @@ copy.files[#copy.files + 1] = function(NC)
     return { point, rel or UIParent, def[3] or point, def[4] or 0, def[5] or 0 }
   end
 
+  -- A position saved by another anchor (older builds saved the center) is
+  -- converted to this mover's anchor once, using the frame's current size.
+  local function convertAnchor(m)
+    local key = keyOf(m)
+    local pos = rawRead(m, key)
+    if not validPos(pos) then return end
+    local want = m.anchor or "CENTER"
+    local have = pos.point or "CENTER"
+    if have == want then return end
+    local w, h = sizeOf(m, true)
+    local cx, cy = centerFrom(pos.x, pos.y, have, w, h)
+    rawWrite(m, key, makePos(m, cx, cy, pos.scale))
+  end
+
   local function placeFrame(m)
     local f = m.frame
-    local pos = store(m)[m.id]
+    convertAnchor(m)
+    local pos = readPos(m)
     NC:AfterCombat(function()
+      if m.scalable and f.SetScale then
+        local s = (pos and type(pos.scale) == "number") and pos.scale or m.baseScale
+        if s then pcall(f.SetScale, f, s) end
+      end
       f:ClearAllPoints()
-      if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number" then
+      if pos then
         local fs, us = scales(f)
-        f:SetPoint("CENTER", UIParent, "CENTER", pos.x * us / fs, pos.y * us / fs)
+        local point = pos.point or "CENTER"
+        f:SetPoint(point, UIParent, "CENTER", pos.x * us / fs, pos.y * us / fs)
       else
         local d = m.default
         f:SetPoint(d[1], d[2], d[3], d[4], d[5])
       end
     end, "mover:" .. m.id)
+  end
+
+  local function labelOf(m)
+    if m.labelFn then
+      local ok, s = pcall(m.labelFn, m.id)
+      if ok and s ~= nil then return tostring(s) end
+    end
+    return m.label
   end
 
   local function placeOverlay(m)
@@ -158,9 +295,12 @@ copy.files[#copy.files + 1] = function(NC)
     local w, h = sizeOf(m)
     o:ClearAllPoints()
     o:SetSize(w, h)
-    local pos = store(m)[m.id]
-    if type(pos) == "table" and type(pos.x) == "number" then
-      o:SetPoint("CENTER", UIParent, "CENTER", pos.x, pos.y)
+    o.text:SetText(labelOf(m))
+    local pos = readPos(m)
+    if pos then
+      local rw, rh = sizeOf(m, true)
+      local cx, cy = centerFrom(pos.x, pos.y, pos.point, rw, rh)
+      o:SetPoint("CENTER", UIParent, "CENTER", cx, cy)
     else
       o:SetPoint("CENTER", m.frame, "CENTER", 0, 0)
     end
@@ -177,6 +317,12 @@ copy.files[#copy.files + 1] = function(NC)
   local function rectOf(o)
     local x, y = overlayOffset(o)
     return Snap.Rect(x, y, o:GetWidth() or MIN_W, o:GetHeight() or MIN_H)
+  end
+
+  local function fireMove(m, pos, dragging)
+    if not m.onMove or not pos then return end
+    local ok, err = pcall(m.onMove, m.id, pos.x, pos.y, pos.point or "CENTER", dragging and true or false)
+    if not ok then NC:Error("mover onMove " .. m.id, err) end
   end
 
   ---------------------------------------------------------------------------
@@ -206,24 +352,35 @@ copy.files[#copy.files + 1] = function(NC)
     if updatePanel then updatePanel() end
   end
 
-  -- Saves center offset x, y for m and moves the frame there.
-  local function commit(m, x, y)
-    store(m, true)[m.id] = { x = round(x), y = round(y) }
+  -- Saves the position for center cx, cy and moves the frame there.
+  local function commit(m, cx, cy)
+    local old = readPos(m)
+    local pos = makePos(m, cx, cy, old and old.scale)
+    rawWrite(m, keyOf(m), pos)
     placeOverlay(m)
     placeFrame(m)
+    fireMove(m, pos)
     if updatePanel then updatePanel() end
+  end
+
+  local function snapTargets(m)
+    local others = {}
+    local skip = type(m.noSnapTo) == "table" and m.noSnapTo or nil
+    for _, id in ipairs(moverOrder) do
+      local other = movers[id]
+      if other ~= m and other.overlay and other.overlay:IsShown()
+        and other.noSnapTo ~= true and not (skip and skip[id]) then
+        others[#others + 1] = rectOf(other.overlay)
+      end
+    end
+    return others
   end
 
   local function dropped(m)
     local o = m.overlay
-    local others = {}
-    for _, id in ipairs(moverOrder) do
-      local other = movers[id]
-      if other ~= m and other.overlay and other.overlay:IsShown() then others[#others + 1] = rectOf(other.overlay) end
-    end
     local opt = options()
     local x, y = overlayOffset(o)
-    local nx, ny = Snap.Compute(Snap.Rect(x, y, o:GetWidth() or MIN_W, o:GetHeight() or MIN_H), others, {
+    local nx, ny = Snap.Compute(Snap.Rect(x, y, o:GetWidth() or MIN_W, o:GetHeight() or MIN_H), snapTargets(m), {
       threshold = 6, grid = opt.grid, snapGrid = opt.showGrid and opt.snapGrid, snapElements = opt.snap,
     })
     commit(m, nx, ny)
@@ -236,6 +393,75 @@ copy.files[#copy.files + 1] = function(NC)
     commit(m, x + dx, y + dy)
   end
 
+  -- Scale, clamped to the mover's range; keeps the anchor point in place.
+  local function applyScale(m, s)
+    if not m.scalable then return false end
+    s = math.max(m.minScale, math.min(m.maxScale, s))
+    s = math.floor(s * 100 + 0.5) / 100
+    local pos = readPos(m)
+    if not pos then
+      -- nothing saved yet: save where the frame is now first
+      local o = m.overlay
+      local cx, cy
+      if o and o:IsShown() then cx, cy = overlayOffset(o) end
+      if not cx then
+        local fx, fy = m.frame:GetCenter()
+        local ux, uy = UIParent:GetCenter()
+        if fx and ux then
+          local fs, us = scales(m.frame)
+          cx, cy = fx * fs / us - ux, fy * fs / us - uy
+        else
+          cx, cy = 0, 0
+        end
+      end
+      pos = makePos(m, cx, cy)
+    else
+      pos = { x = pos.x, y = pos.y, point = pos.point }
+    end
+    pos.scale = s
+    rawWrite(m, keyOf(m), pos)
+    placeFrame(m)
+    placeOverlay(m)
+    fireMove(m, pos)
+    if updatePanel then updatePanel() end
+    return true
+  end
+
+  local function currentScale(m)
+    local pos = readPos(m)
+    if pos and type(pos.scale) == "number" then return pos.scale end
+    return m.baseScale or 1
+  end
+
+  -- New size in frame units: the addon resizes, the anchor corner stays.
+  local function applySize(m, w, h)
+    local r = m.resize
+    if not r then return false end
+    w = math.max(r.minW or 1, math.min(r.maxW or 10000, round(w)))
+    h = math.max(r.minH or 1, math.min(r.maxH or 10000, round(h)))
+    -- where the anchor sits now (UIParent units)
+    local ow, oh = sizeOf(m, true)
+    local cx, cy
+    local pos = readPos(m)
+    if pos then
+      cx, cy = centerFrom(pos.x, pos.y, pos.point, ow, oh)
+    elseif m.overlay then
+      cx, cy = overlayOffset(m.overlay)
+    else
+      cx, cy = 0, 0
+    end
+    local ax, ay = pointFrom(cx, cy, m.anchor, ow, oh)
+    if r.onResize then
+      local ok, err = pcall(r.onResize, w, h)
+      if not ok then NC:Error("mover onResize " .. m.id, err) end
+    else
+      m.frame:SetSize(w, h)
+    end
+    local nw, nh = sizeOf(m, true)
+    commit(m, centerFrom(ax, ay, m.anchor, nw, nh))
+    return true
+  end
+
   local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
 
   local function createOverlay(m)
@@ -246,7 +472,7 @@ copy.files[#copy.files + 1] = function(NC)
     o:EnableMouse(true)
     o:RegisterForDrag("LeftButton")
     NC:StyleFrame(o, { bg = "mover", border = "border" })
-    o.text = NC:CreateText(o, m.label, "small")
+    o.text = NC:CreateText(o, labelOf(m), "small")
     o.text:SetPoint("CENTER")
     o.text:SetJustifyH("CENTER")
     o:SetScript("OnEnter", function(self) self.hover = true paint(m) end)
@@ -258,11 +484,22 @@ copy.files[#copy.files + 1] = function(NC)
         selectMover(m)
       end
     end)
+    local elapsed = 0
+    local function dragTick(self, dt)
+      elapsed = elapsed + (dt or 0)
+      if elapsed < 0.05 then return end
+      elapsed = 0
+      local x, y = overlayOffset(self)
+      local old = readPos(m)
+      fireMove(m, makePos(m, x, y, old and old.scale), true)
+    end
     o:SetScript("OnDragStart", function(self)
       selectMover(m)
       self:StartMoving()
+      if m.onMove then elapsed = 0 self:SetScript("OnUpdate", dragTick) end
     end)
     o:SetScript("OnDragStop", function(self)
+      self:SetScript("OnUpdate", nil)
       self:StopMovingOrSizing()
       dropped(m)
     end)
@@ -276,6 +513,39 @@ copy.files[#copy.files + 1] = function(NC)
         pcall(self.SetPropagateKeyboardInput, self, true)
       end
     end)
+    if m.scalable then
+      o:EnableMouseWheel(true)
+      o:SetScript("OnMouseWheel", function(_, delta)
+        selectMover(m)
+        applyScale(m, currentScale(m) + (delta > 0 and 0.05 or -0.05))
+      end)
+    end
+    if m.resize then
+      o:SetResizable(true)
+      local grip = CreateFrame("Button", nil, o)
+      grip:SetSize(12, 12)
+      grip:SetPoint("BOTTOMRIGHT", -1, 1)
+      grip.tex = grip:CreateTexture(nil, "OVERLAY")
+      grip.tex:SetTexture(FLAT)
+      grip.tex:SetAllPoints()
+      local a = NC.style.colors.accentLight
+      grip.tex:SetVertexColor(a[1], a[2], a[3], 0.8)
+      grip:SetScript("OnMouseDown", function()
+        selectMover(m)
+        -- size the overlay from its top-left corner while dragging
+        local x, y = overlayOffset(o)
+        local w, h = o:GetWidth() or MIN_W, o:GetHeight() or MIN_H
+        o:ClearAllPoints()
+        o:SetPoint("TOPLEFT", UIParent, "CENTER", x - w / 2, y + h / 2)
+        o:StartSizing("BOTTOMRIGHT")
+      end)
+      grip:SetScript("OnMouseUp", function()
+        o:StopMovingOrSizing()
+        local fs, us = scales(m.frame)
+        applySize(m, (o:GetWidth() or MIN_W) * us / fs, (o:GetHeight() or MIN_H) * us / fs)
+      end)
+      o.grip = grip
+    end
     o:Hide()
     m.overlay = o
     return o
@@ -332,7 +602,7 @@ copy.files[#copy.files + 1] = function(NC)
   ---------------------------------------------------------------------------
   -- Control panel (shown while unlocked)
   ---------------------------------------------------------------------------
-  local function numberBox(parent, onSet)
+  local function numberBox(parent, onSet, decimals)
     local holder = CreateFrame("Frame", nil, parent)
     holder:SetSize(52, 20)
     NC:StyleFrame(holder, { bg = "bgAlt" })
@@ -344,7 +614,7 @@ copy.files[#copy.files + 1] = function(NC)
     NC:StyleFont(e)
     e:SetScript("OnEnterPressed", function(self)
       local v = tonumber(self:GetText())
-      if v then onSet(round(v)) end
+      if v then onSet(decimals and v or round(v)) end
       self:ClearFocus()
     end)
     e:SetScript("OnEscapePressed", function(self) self:ClearFocus() if updatePanel then updatePanel() end end)
@@ -353,9 +623,8 @@ copy.files[#copy.files + 1] = function(NC)
   end
 
   local function buildPanel()
-    local s = NC.style
     panel = NC:CreatePanel(UIParent, "NyteCoreMoverPanel")
-    panel:SetSize(520, 92)
+    panel:SetSize(520, 120)
     panel:SetPoint("TOP", 0, -60)
     panel:SetFrameStrata("FULLSCREEN_DIALOG")
     panel:SetClampedToScreen(true)
@@ -432,6 +701,26 @@ copy.files[#copy.files + 1] = function(NC)
       NC:ResetAllMovers()
     end, 90)
     resetAll:SetPoint("LEFT", reset, "RIGHT", 6, 0)
+
+    -- third row: scale and size, for movers that allow them
+    panel.scaleLabel = NC:CreateText(panel, "Scale", "small", "textDim")
+    panel.scaleLabel:SetPoint("TOPLEFT", 136, -96)
+    panel.scale = numberBox(panel, function(v)
+      if selected then applyScale(selected, v > 5 and v / 100 or v) end -- 120 or 1.2
+    end, true)
+    panel.scale:SetPoint("LEFT", panel.scaleLabel, "RIGHT", 6, 0)
+    panel.wLabel = NC:CreateText(panel, "W", "small", "textDim")
+    panel.wLabel:SetPoint("LEFT", panel.scale, "RIGHT", 14, 0)
+    panel.w = numberBox(panel, function(v)
+      if selected and selected.resize then applySize(selected, v, selected.frame:GetHeight() or v) end
+    end)
+    panel.w:SetPoint("LEFT", panel.wLabel, "RIGHT", 6, 0)
+    panel.hLabel = NC:CreateText(panel, "H", "small", "textDim")
+    panel.hLabel:SetPoint("LEFT", panel.w, "RIGHT", 10, 0)
+    panel.h = numberBox(panel, function(v)
+      if selected and selected.resize then applySize(selected, selected.frame:GetWidth() or v, v) end
+    end)
+    panel.h:SetPoint("LEFT", panel.hLabel, "RIGHT", 6, 0)
     panel:Hide()
   end
 
@@ -439,15 +728,26 @@ copy.files[#copy.files + 1] = function(NC)
     if not panel then return end
     panel.gridSize:SetText(tostring(options().grid or 16))
     for _, w in ipairs({ panel.grid, panel.snapGrid, panel.snap }) do w:Refresh() end
-    if selected and selected.overlay then
-      local x, y = overlayOffset(selected.overlay)
-      panel.selected:SetText(selected.label)
+    local m = selected
+    if m and m.overlay then
+      local x, y = overlayOffset(m.overlay)
+      panel.selected:SetText(labelOf(m))
       panel.x.editBox:SetText(tostring(round(x)))
       panel.y.editBox:SetText(tostring(round(y)))
     else
       panel.selected:SetText(NC:Color("textDim", "click a frame"))
       panel.x.editBox:SetText("")
       panel.y.editBox:SetText("")
+    end
+    local scalable = m and m.scalable and true or false
+    panel.scaleLabel:SetShown(scalable)
+    panel.scale:SetShown(scalable)
+    if scalable then panel.scale.editBox:SetText(string.format("%d%%", round(currentScale(m) * 100))) end
+    local sized = m and m.resize and true or false
+    for _, w in ipairs({ panel.wLabel, panel.w, panel.hLabel, panel.h }) do w:SetShown(sized) end
+    if sized then
+      panel.w.editBox:SetText(tostring(round(m.frame:GetWidth() or 0)))
+      panel.h.editBox:SetText(tostring(round(m.frame:GetHeight() or 0)))
     end
   end
 
@@ -457,9 +757,11 @@ copy.files[#copy.files + 1] = function(NC)
   -- Registers frame under a unique id. Re-registering an id swaps the frame.
   -- Returns true, or false + message.
   -- owner: the db from NewDB (or its addon name) that stores the position.
-  function NC:RegisterMover(frame, id, defaultPoint, label, owner)
+  function NC:RegisterMover(frame, id, defaultPoint, label, owner, opts)
     if type(frame) ~= "table" or not frame.SetPoint then return false, "RegisterMover: frame expected" end
     if type(id) ~= "string" or id == "" then return false, "RegisterMover: id must be a string" end
+    if id:find("@", 1, true) then return false, "RegisterMover: id can't contain '@'" end
+    opts = type(opts) == "table" and opts or {}
     local m = movers[id]
     if not m then
       m = { id = id }
@@ -468,16 +770,36 @@ copy.files[#copy.files + 1] = function(NC)
     end
     m.frame = frame
     m.owner = owner
-    if owner == nil then -- pass false to mean "session only" on purpose
+    if owner == nil and not opts.get then -- pass false to mean "session only" on purpose
       NC:Error("RegisterMover " .. id, "no owner db given; the position is kept for this session only")
     end
     m.default = normalizeDefault(defaultPoint)
     m.label = tostring(label or id)
+    m.anchor = (opts.anchor and FRAC[opts.anchor]) and opts.anchor or nil
+    if m.anchor == "CENTER" then m.anchor = nil end
+    m.scalable = opts.scale and true or false
+    m.minScale = tonumber(opts.minScale) or 0.5
+    m.maxScale = tonumber(opts.maxScale) or 2
+    if m.scalable and m.baseScale == nil then
+      m.baseScale = (frame.GetScale and frame:GetScale()) or 1
+    end
+    m.sets = opts.sets and true or false
+    m.onMove = type(opts.onMove) == "function" and opts.onMove or nil
+    m.labelFn = type(opts.labelFn) == "function" and opts.labelFn or nil
+    m.noSnapTo = opts.noSnapTo
+    m.resize = type(opts.resize) == "table" and opts.resize or nil
+    m.get = type(opts.get) == "function" and opts.get or nil
+    m.set = type(opts.set) == "function" and opts.set or nil
     if m.enabled == nil then m.enabled = true end
-    if m.overlay then m.overlay.text:SetText(m.label) end
+    if m.overlay and (m.overlay.scalable ~= m.scalable or (m.resize and not m.overlay.grip)) then
+      -- options changed on re-register: rebuild the overlay
+      m.overlay:Hide()
+      m.overlay = nil
+    end
     placeFrame(m)
     if NC.moversUnlocked and m.enabled then
       if not m.overlay then createOverlay(m) end
+      m.overlay.scalable = m.scalable
       placeOverlay(m)
       m.overlay:Show()
     end
@@ -485,13 +807,92 @@ copy.files[#copy.files + 1] = function(NC)
   end
 
   -- Re-applies the saved (or default) position, e.g. after an addon rebuilt
-  -- its frame.
+  -- or resized its frame.
   function NC:ApplyMover(id)
     local m = movers[id]
     if not m then return false end
     placeFrame(m)
     placeOverlay(m)
     return true
+  end
+
+  -- Saved position: x, y (offset of `point` from UIParent's center, UIParent
+  -- units), point, scale. nil when the mover is at its default.
+  function NC:GetMoverPosition(id)
+    local m = movers[id]
+    if not m then return nil end
+    convertAnchor(m)
+    local pos = readPos(m)
+    if not pos then return nil end
+    return pos.x, pos.y, pos.point or "CENTER", pos.scale
+  end
+
+  -- Moves and saves: x, y are the offset of `point` (default: the mover's
+  -- anchor) from UIParent's center, in UIParent units.
+  function NC:SetMoverPosition(id, x, y, point)
+    local m = movers[id]
+    if not m or type(x) ~= "number" or type(y) ~= "number" then return false end
+    local w, h = sizeOf(m, true)
+    commit(m, centerFrom(x, y, (point and FRAC[point]) and point or m.anchor, w, h))
+    return true
+  end
+
+  -- Saves wherever the frame is right now (after the addon moved or resized
+  -- it itself), in the mover's anchor.
+  function NC:SaveMoverFromFrame(id)
+    local m = movers[id]
+    if not m then return false end
+    local fx, fy = m.frame:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if not (fx and ux) then return false end
+    local fs, us = scales(m.frame)
+    commit(m, fx * fs / us - ux, fy * fs / us - uy)
+    return true
+  end
+
+  -- Scale for a mover registered with opts.scale (e.g. 1.2 = 120%).
+  function NC:SetMoverScale(id, scale)
+    local m = movers[id]
+    if not m or type(scale) ~= "number" then return false end
+    return applyScale(m, scale)
+  end
+
+  function NC:GetMoverScale(id)
+    local m = movers[id]
+    return m and currentScale(m) or nil
+  end
+
+  -- Size for a mover registered with opts.resize, in the frame's units.
+  function NC:SetMoverSize(id, w, h)
+    local m = movers[id]
+    if not m or type(w) ~= "number" or type(h) ~= "number" then return false end
+    return applySize(m, w, h)
+  end
+
+  -- Layout sets (e.g. per spec) for movers registered with opts.sets.
+  -- owner: the db or addon name the movers were registered with; name nil =
+  -- back to the plain positions.
+  function NC:SetMoverSet(owner, name)
+    local k = ownerKey(owner)
+    if k == nil then return false end
+    if name ~= nil then name = tostring(name) end
+    if moverSets[k] == name then return true end
+    moverSets[k] = name
+    for _, id in ipairs(moverOrder) do
+      local m = movers[id]
+      if m.sets and ownerKey(m.owner) == k then
+        placeFrame(m)
+        placeOverlay(m)
+        local pos = readPos(m)
+        if pos then fireMove(m, pos) end
+      end
+    end
+    if updatePanel then updatePanel() end
+    return true
+  end
+
+  function NC:GetMoverSet(owner)
+    return moverSets[ownerKey(owner)]
   end
 
   -- Hides a mover from unlock mode (e.g. a feature that's turned off).
@@ -530,6 +931,7 @@ copy.files[#copy.files + 1] = function(NC)
         local m = movers[id]
         if m.enabled then
           if not m.overlay then createOverlay(m) end
+          m.overlay.scalable = m.scalable
           placeOverlay(m)
           m.overlay:Show()
         end
@@ -553,10 +955,11 @@ copy.files[#copy.files + 1] = function(NC)
     return NC:SetMoversUnlocked(not NC.moversUnlocked)
   end
 
+  -- Back to the default position (and scale) for the current set.
   function NC:ResetMover(id)
     local m = movers[id]
     if not m then return false end
-    store(m)[id] = nil
+    rawWrite(m, keyOf(m), nil)
     placeFrame(m)
     placeOverlay(m)
     if updatePanel then updatePanel() end
@@ -567,7 +970,6 @@ copy.files[#copy.files + 1] = function(NC)
     for _, id in ipairs(moverOrder) do NC:ResetMover(id) end
   end
 
-  -- Profile switch / copy / reset: every frame goes where the new profile says.
   -- An owner's profile changed (ready, switch, copy, reset): its frames go
   -- where the new profile says.
   function NC.OnProfileEvent(db)
@@ -634,9 +1036,17 @@ copy.files[#copy.files + 1] = function(NC)
       r.id = id
       local db = ownerDb(m)
       local who = db and db.addon or (type(m.owner) == "string" and m.owner) or "not saved"
-      r.label:SetText(m.label .. NC:Color("textDim", "  " .. who .. (m.enabled and "" or ", off")))
-      local pos = store(m)[id]
-      r.pos:SetText(type(pos) == "table" and string.format("%d, %d", pos.x or 0, pos.y or 0) or "default")
+      local set = m.sets and moverSets[ownerKey(m.owner)]
+      r.label:SetText(labelOf(m) .. NC:Color("textDim", "  " .. who .. (set and (", " .. set) or "")
+        .. (m.enabled and "" or ", off")))
+      local pos = readPos(m)
+      local txt = "default"
+      if pos then
+        txt = string.format("%d, %d", pos.x, pos.y)
+        if pos.point then txt = txt .. " " .. pos.point:lower() end
+        if pos.scale then txt = txt .. string.format(" %d%%", round(pos.scale * 100)) end
+      end
+      r.pos:SetText(txt)
       r:ClearAllPoints()
       r:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
       r:Show()

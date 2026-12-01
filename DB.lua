@@ -19,6 +19,18 @@
 --   migrations = { [n] = function(profile) end }, upgrades schema n-1 -> n
 --   svName     = account variable name   (default addonName .. "DB")
 --   charSvName = character variable name (default addonName .. "CharDB")
+--   (build 8+)
+--   validate     = function(profile, db) -> profile | nil, message. Runs on
+--                  every import (after migrations and defaults); return a
+--                  cleaned table, or nil + message to refuse the import.
+--   legacyImport = function(str) -> table | nil, message. Reads an older
+--                  string format (e.g. before the addon used NyteCore) when
+--                  the string isn't a NYTE export.
+--   keepOnReset  = { "key", "a.b" }: values a reset leaves alone.
+--   exportOmit   = { "key", "a.b" }: values ExportProfile leaves out.
+--   repairTypes  = true: when a saved value's type no longer matches its
+--                  default (a number that became a table, ...), the default
+--                  replaces it. Off by default: values are never replaced.
 --
 -- NyteCore itself exists only after PLAYER_LOGIN (see Version.lua), so
 -- call NewDB inside NyteCoreReady(function(NC) ... end). The addon's
@@ -65,6 +77,82 @@ copy.files[#copy.files + 1] = function(NC)
     return dst
   end
   NC.FillDefaults = function(_, dst, src) return fill(dst, src) end
+
+  -- fill, but a value whose type differs from the default's is replaced.
+  local function fillRepair(dst, src)
+    for k, v in pairs(src) do
+      local cur = dst[k]
+      if cur == nil or type(cur) ~= type(v) then
+        dst[k] = deepCopy(v)
+      elseif type(v) == "table" then
+        fillRepair(cur, v)
+      end
+    end
+    return dst
+  end
+
+  local function fillFor(db, p)
+    if db.repairTypes then return fillRepair(p, db.defaults) end
+    return fill(p, db.defaults)
+  end
+
+  -- "a.b.c" path helpers for keepOnReset / exportOmit
+  local function splitPath(path)
+    local parts = {}
+    for part in tostring(path):gmatch("[^%.]+") do parts[#parts + 1] = part end
+    return parts
+  end
+
+  local function getPath(t, path)
+    local parts = splitPath(path)
+    for i = 1, #parts - 1 do
+      t = t[parts[i]]
+      if type(t) ~= "table" then return nil end
+    end
+    return t[parts[#parts]]
+  end
+
+  local function setPath(t, path, v)
+    local parts = splitPath(path)
+    for i = 1, #parts - 1 do
+      if type(t[parts[i]]) ~= "table" then
+        if v == nil then return end
+        t[parts[i]] = {}
+      end
+      t = t[parts[i]]
+    end
+    t[parts[#parts]] = v
+  end
+
+  -- Changes between two settings tables: { { path, old, new }, ... } (at
+  -- most `max`, default 200), plus the total count. _schema is ignored.
+  local function diff(a, b, path, out, max)
+    for k, v in pairs(b) do
+      if k ~= "_schema" then
+        local p = path and (path .. "." .. tostring(k)) or tostring(k)
+        local o = a[k]
+        if type(v) == "table" and type(o) == "table" then
+          diff(o, v, p, out, max)
+        elseif o ~= v and not (type(v) == "table" and o == nil and next(v) == nil) then
+          out.n = out.n + 1
+          if #out < max then out[#out + 1] = { p, o, v } end
+        end
+      end
+    end
+    for k, o in pairs(a) do
+      if k ~= "_schema" and b[k] == nil then
+        out.n = out.n + 1
+        if #out < max then out[#out + 1] = { path and (path .. "." .. tostring(k)) or tostring(k), o, nil } end
+      end
+    end
+    return out
+  end
+
+  function NC:DiffTables(a, b, max)
+    local out = diff(type(a) == "table" and a or {}, type(b) == "table" and b or {}, nil, { n = 0 }, max or 200)
+    table.sort(out, function(x, y) return x[1] < y[1] end)
+    return out, out.n
+  end
 
   -- Replaces a table's contents in place, so references to it stay valid.
   local function replace(dst, src)
@@ -185,7 +273,7 @@ copy.files[#copy.files + 1] = function(NC)
       acct.profiles[name] = p
     end
     migrate(db, p)
-    fill(p, db.defaults)
+    fillFor(db, p)
     acct.chars[db.charKey] = name
     db.charData.profileName = name
     db.profile, db.profileName = p, name
@@ -287,7 +375,7 @@ copy.files[#copy.files + 1] = function(NC)
     else
       p = { _schema = self.schema }
     end
-    self.acct.profiles[n] = fill(p, self.defaults)
+    self.acct.profiles[n] = fillFor(self, p)
     return n
   end
 
@@ -299,7 +387,7 @@ copy.files[#copy.files + 1] = function(NC)
     if type(src) ~= "table" then return nil, "no profile named '" .. tostring(fromName) .. "'." end
     if src == self.profile then return true end
     replace(self.profile, migrate(self, deepCopy(src)))
-    fill(self.profile, self.defaults)
+    fillFor(self, self.profile)
     fire(self, "copy")
     return true
   end
@@ -309,7 +397,12 @@ copy.files[#copy.files + 1] = function(NC)
     if not self.ready then return nil, "settings aren't loaded yet." end
     local p = self.acct.profiles[name or self.profileName]
     if type(p) ~= "table" then return nil, "no profile named '" .. tostring(name) .. "'." end
+    local kept = {}
+    for i, path in ipairs(self.keepOnReset) do kept[i] = deepCopy(getPath(p, path)) end
     replace(p, fill({ _schema = self.schema }, self.defaults))
+    for i, path in ipairs(self.keepOnReset) do
+      if kept[i] ~= nil then setPath(p, path, kept[i]) end
+    end
     if p == self.profile then fire(self, "reset") end
     return true
   end
@@ -345,29 +438,92 @@ copy.files[#copy.files + 1] = function(NC)
   end
 
   -- Shareable string of a profile (the active one by default).
-  function DBMethods:ExportProfile(name)
+  -- opts.omit = { "key", "a.b" } leaves values out (added to NewDB's exportOmit).
+  function DBMethods:ExportProfile(name, opts)
     if not self.ready then return nil, "settings aren't loaded yet." end
     local p = self.acct.profiles[name or self.profileName]
     if type(p) ~= "table" then return nil, "no profile named '" .. tostring(name) .. "'." end
+    local omit = {}
+    for _, path in ipairs(self.exportOmit) do omit[#omit + 1] = path end
+    if type(opts) == "table" and type(opts.omit) == "table" then
+      for _, path in ipairs(opts.omit) do omit[#omit + 1] = path end
+    end
+    if #omit > 0 then
+      p = deepCopy(p)
+      for _, path in ipairs(omit) do setPath(p, path, nil) end
+    end
     return NC:Export(p, self.addon)
   end
 
-  -- Imports a string from ExportProfile as a new profile `name` (doesn't
-  -- switch). Values are migrated and missing ones filled from the defaults.
-  -- Returns the profile name, or nil + message.
-  function DBMethods:ImportProfile(str, name)
-    if not self.ready then return nil, "settings aren't loaded yet." end
-    local n, err = validName(self, name)
-    if not n then return nil, err end
-    local data, ierr = NC:Import(str, self.addon)
+  -- A string -> a migrated, filled and validated profile table (nothing is
+  -- stored). Returns the table, or nil + message.
+  local function readImport(db, str)
+    local data, ierr = NC:Import(str, db.addon)
+    if not data and db.legacyImport and type(str) == "string"
+      and not str:gsub("%s+", ""):match("^" .. NC.EXPORT_PREFIX .. "%d+:") then
+      local ok, ldata, lerr = pcall(db.legacyImport, str)
+      if not ok then
+        NC:Error(db.addon .. " legacyImport", ldata)
+        return nil, "that string couldn't be read."
+      end
+      if type(ldata) ~= "table" then return nil, lerr or ierr end
+      data = ldata
+    end
     if not data then return nil, ierr end
-    local p = migrate(self, deepCopy(data))
-    self.acct.profiles[n] = fill(p, self.defaults)
+    local p = fillFor(db, migrate(db, deepCopy(data)))
+    if db.validate then
+      local ok, clean, verr = pcall(db.validate, p, db)
+      if not ok then
+        NC:Error(db.addon .. " validate", clean)
+        return nil, "that string couldn't be checked."
+      end
+      if type(clean) ~= "table" then return nil, verr or "those settings aren't valid." end
+      p = clean
+    end
+    return p
+  end
+
+  -- What an import would change in the active profile, without importing:
+  -- returns changes ({ { path, old, new }, ... }), the total count, and the
+  -- imported table; or nil + message.
+  function DBMethods:PreviewImport(str)
+    if not self.ready then return nil, "settings aren't loaded yet." end
+    local p, err = readImport(self, str)
+    if not p then return nil, err end
+    local changes, n = NC:DiffTables(self.profile, p)
+    return changes, n, p
+  end
+
+  -- Imports a string from ExportProfile (or the legacy format) as a new
+  -- profile `name` (doesn't switch). Values are migrated, missing ones filled
+  -- from the defaults and checked by validate. opts.into = "current"
+  -- replaces the active profile instead (name is ignored; values listed in
+  -- keepOnReset are kept). Returns the profile name, or nil + message.
+  function DBMethods:ImportProfile(str, name, opts)
+    if not self.ready then return nil, "settings aren't loaded yet." end
+    local intoCurrent = type(opts) == "table" and opts.into == "current"
+    local n, err
+    if not intoCurrent then
+      n, err = validName(self, name)
+      if not n then return nil, err end
+    end
+    local p, ierr = readImport(self, str)
+    if not p then return nil, ierr end
+    if intoCurrent then
+      for _, path in ipairs(self.keepOnReset) do
+        local v = getPath(self.profile, path)
+        if v ~= nil then setPath(p, path, deepCopy(v)) end
+      end
+      replace(self.profile, p)
+      fire(self, "import")
+      return self.profileName
+    end
+    self.acct.profiles[n] = p
     return n
   end
 
   -- fn(db, event) after the profile changes: "ready", "switch", "copy",
-  -- "reset", "rename".
+  -- "reset", "rename", "import" (ImportProfile into the current profile).
   function DBMethods:RegisterCallback(fn)
     if type(fn) == "function" then self.callbacks[#self.callbacks + 1] = fn end
   end
@@ -405,6 +561,11 @@ copy.files[#copy.files + 1] = function(NC)
       migrations = type(opts.migrations) == "table" and opts.migrations or {},
       svName = opts.svName or (addonName .. "DB"),
       charSvName = opts.charSvName or (addonName .. "CharDB"),
+      validate = type(opts.validate) == "function" and opts.validate or nil,
+      legacyImport = type(opts.legacyImport) == "function" and opts.legacyImport or nil,
+      keepOnReset = type(opts.keepOnReset) == "table" and opts.keepOnReset or {},
+      exportOmit = type(opts.exportOmit) == "table" and opts.exportOmit or {},
+      repairTypes = opts.repairTypes and true or false,
       callbacks = {}, readyFns = {},
       ready = false,
     }, DBMethods)

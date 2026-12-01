@@ -181,14 +181,24 @@ copy.files[#copy.files + 1] = function(NC)
         title = "Import into " .. d.addon,
         note = "Paste an export string (Ctrl+V). It becomes " .. d.addon .. "'s profile '" .. name
           .. "' (type another name under New profile first to change it). Pick it as the active profile to use it.",
-        button = "Import",
-        onAccept = function(text)
-          local n, err = d:ImportProfile(text, name)
-          if not n then return false, err end
-          say("imported '" .. n .. "' into " .. d.addon .. ". Pick it as the active profile to use it.")
-          NC:RefreshSettings()
-          return true
-        end,
+        buttons = {
+          { text = "Import", onClick = function(text)
+            local n, err = d:ImportProfile(text, name)
+            if not n then return false, err end
+            say("imported '" .. n .. "' into " .. d.addon .. ". Pick it as the active profile to use it.")
+            NC:RefreshSettings()
+            return true
+          end },
+          { text = "Check", onClick = function(text)
+            local changes, count = d:PreviewImport(text)
+            if not changes then return false, count end
+            if count == 0 then return true, "readable; same as your current profile.", true end
+            local names = {}
+            for i = 1, math.min(3, #changes) do names[i] = changes[i][1] end
+            return true, string.format("readable; %d difference%s from your current profile (%s%s).",
+              count, count == 1 and "" or "s", table.concat(names, ", "), count > 3 and ", ..." or ""), true
+          end },
+        },
       })
     end, 170)
     importBtn:SetPoint("LEFT", exportBtn, "RIGHT", 6, 0)

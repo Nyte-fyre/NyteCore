@@ -63,9 +63,18 @@ copy.files[#copy.files + 1] = function(NC)
   end
   NC.ColorOf = function(_, v) return colorOf(v, NC.style.colors.text) end
 
+  -- "ffrrggbb" for a style color name or {r,g,b}; any token works.
+  function NC:Hex(name)
+    if type(name) == "string" and NC.style.hex[name] then return NC.style.hex[name] end
+    local c = colorOf(name, nil)
+    if type(c) ~= "table" then return "ffffffff" end
+    local function b(v) return math.max(0, math.min(255, math.floor((tonumber(v) or 1) * 255 + 0.5))) end
+    return string.format("ff%02x%02x%02x", b(c[1]), b(c[2]), b(c[3]))
+  end
+
   -- Wraps text in a style color: NC:Color("accent", "Nyte").
   function NC:Color(name, text)
-    return "|c" .. (NC.style.hex[name] or "ffffffff") .. tostring(text) .. "|r"
+    return "|c" .. NC:Hex(name) .. tostring(text) .. "|r"
   end
 
   -- Font path for a LibSharedMedia name (default: style.font); falls back to

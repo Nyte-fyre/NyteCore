@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.8.0 (2026-12-01)
+What the Frames, Bags and Toolkit sessions asked for in the suite alignment check. Everything is additive (build 8); old saved positions and calls keep working.
+
+**Movers.** `RegisterMover(frame, id, defaultPoint, label, owner, opts)` takes a new `opts` table:
+- `anchor = "TOPLEFT"` (or any point): that corner is saved and stays put when the frame changes size. Positions saved by the center (older builds) are converted once, using the frame's current size.
+- `scale = true`: saves the frame's scale per mover. Use the mouse wheel on the overlay, the Scale box, or `SetMoverScale`/`GetMoverScale`; `minScale`/`maxScale` default to 0.5 / 2.
+- `sets = true` plus `NyteCore:SetMoverSet(owner, name)`: layouts per set (e.g. per spec), saved as `id@set`. A set with nothing saved yet uses the normal spot.
+- `onMove(id, x, y, point, dragging)`: fires after every save, and live while dragging.
+- `labelFn(id)`: a live overlay label.
+- `noSnapTo`: `true`, or a set of mover ids.
+- `resize = { minW, minH, maxW, maxH, onResize }`: a size grip on the overlay plus W/H boxes in the unlock panel; the anchor corner stays put.
+- `get`/`set`: your own storage instead of `profile.nyteMovers`.
+- New public calls: `NyteCore:SetMoverPosition(id, x, y[, point])`, `SaveMoverFromFrame(id)`, `GetMoverPosition(id)` and `SetMoverSize(id, w, h)`. Addons no longer need to write `profile.nyteMovers` themselves.
+- The Movers tab shows each mover's anchor, scale and set.
+
+**Settings (NewDB opts).**
+- `validate(profile)` runs on every import.
+- `legacyImport(str)` reads older string formats.
+- `keepOnReset` and `exportOmit` take lists of keys or `a.b` paths.
+- `repairTypes = true` replaces a saved value whose type no longer matches its default.
+
+**Profiles.**
+- `db:ExportProfile(name, { omit = {...} })`.
+- `db:ImportProfile(str, name, { into = "current" })` fires the new `"import"` callback event.
+- `db:PreviewImport(str)` and `NyteCore:DiffTables(a, b)` let you see what an import would change.
+- The Profiles tab's import window has a **Check** button that shows the differences before you import.
+
+**Other.**
+- `NyteCore:ShowTextWindow` takes `width`/`height`, `readOnly`, and a `buttons` list (up to 3). Each `onClick(text, window)` returns `ok, msg, keepOpen`, and the window has `SetText`, `GetText`, `SetStatus` and `SetNote`. The old `button`/`onAccept` form still works.
+- `NyteCore:Hex(name)` gives a hex code for every color token, and `NyteCore:Color` now works with every token.
+- `NyteCore:Export` refuses inf, NaN, functions and userdata (LibSerialize turned 1/0 into 0), and names the path.
+- Tests: 256 load checks.
+
 ## 0.7.0 (2026-12-01)
 Style gaps found while retrofitting the Paladin Toolkit. Everything is additive; build 7.
 - `colors.warning` (orange) and `hex.warning`: "there, but not as it should be". It sits between `ok` and `danger`, so gold stays a flavour color.

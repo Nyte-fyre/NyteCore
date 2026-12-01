@@ -57,6 +57,8 @@ local function region(kind)
         self.regions = self.regions or {} table.insert(self.regions, t) return t
       elseif k == "GetParent" then return self.parent
       elseif k == "GetEffectiveScale" then return self.scale or 1
+      elseif k == "SetScale" then self.scale = a[1]
+      elseif k == "GetScale" then return self.scale or 1
       elseif k == "IsProtected" then return self.protected
       elseif k == "GetCenter" then return self.cx, self.cy
       elseif k == "GetWidth" then return self.w
@@ -110,7 +112,7 @@ local NC = _G.NyteCore
 local ev = NC.eventFrame
 
 check(NC == _G.NyteCoreCandidates.winner and ns.NyteCoreCopy, "standalone copy elected")
-check(NC.version == 1 and NC.BUILD == 7 and NC.release == "0.7.0", "version is 1, build 7")
+check(NC.version == 1 and NC.BUILD == 8 and NC.release == "0.8.0", "version is 1, build 8")
 check(NC.path == "Interface\\AddOns\\NyteCore\\" and NC.embedded == false, "standalone path")
 
 -- style tokens from the contract
@@ -556,6 +558,92 @@ check(NC.moversUnlocked, "/nyte unlock")
 SlashCmdList.NYTECORE("lock")
 check(not NC.moversUnlocked, "/nyte lock")
 
+-- 0.8.0 mover options -------------------------------------------------------
+-- anchor: an old center-saved spot is converted once; resizing keeps the corner
+local tl = CreateFrame("Frame", nil, UIParent)
+tl:SetSize(100, 40)
+BAGS.profile.nyteMovers = BAGS.profile.nyteMovers or {}
+BAGS.profile.nyteMovers.tl = { x = 100, y = 0 }
+local moved = {}
+NC:RegisterMover(tl, "tl", { "CENTER", 0, 0 }, "TL", BAGS, {
+  anchor = "TOPLEFT", onMove = function(id, x, y, point, dragging) moved = { id, x, y, point, dragging } end,
+})
+local tp = BAGS.profile.nyteMovers.tl
+check(tp.point == "TOPLEFT" and tp.x == 50 and tp.y == 20, "center-saved spot converted to TOPLEFT (got "
+  .. tostring(tp.x) .. "," .. tostring(tp.y) .. "," .. tostring(tp.point) .. ")")
+check(tl.points[1][1] == "TOPLEFT" and tl.points[1][3] == "CENTER" and tl.points[1][4] == 50 and tl.points[1][5] == 20, "placed by its corner")
+tl:SetSize(100, 80)
+NC:ApplyMover("tl")
+check(tl.points[1][1] == "TOPLEFT" and tl.points[1][4] == 50 and tl.points[1][5] == 20, "taller frame keeps its top-left")
+local gx2, gy2, gp2 = NC:GetMoverPosition("tl")
+check(gx2 == 50 and gy2 == 20 and gp2 == "TOPLEFT", "GetMoverPosition")
+check(NC:SetMoverPosition("tl", 10, -10) and tp ~= BAGS.profile.nyteMovers.tl and BAGS.profile.nyteMovers.tl.x == 10
+  and BAGS.profile.nyteMovers.tl.y == -10, "SetMoverPosition saves the anchor point")
+check(moved[1] == "tl" and moved[2] == 10 and moved[3] == -10 and moved[4] == "TOPLEFT" and moved[5] == false, "onMove after a save")
+tl.cx, tl.cy = 960 + 200, 540 + 100
+check(NC:SaveMoverFromFrame("tl") and BAGS.profile.nyteMovers.tl.x == 150 and BAGS.profile.nyteMovers.tl.y == 140,
+  "SaveMoverFromFrame (got " .. BAGS.profile.nyteMovers.tl.x .. "," .. BAGS.profile.nyteMovers.tl.y .. ")")
+
+-- scale
+local sc = CreateFrame("Frame", nil, UIParent)
+sc:SetSize(60, 60)
+NC:RegisterMover(sc, "sc", { "CENTER", 0, 0 }, "Scaled", BAGS, { scale = true })
+check(NC:SetMoverScale("sc", 1.5) and sc.scale == 1.5 and BAGS.profile.nyteMovers.sc.scale == 1.5, "SetMoverScale saves and applies")
+NC:SetMoverScale("sc", 3)
+check(NC:GetMoverScale("sc") == 2, "scale clamped to maxScale")
+NC:ResetMover("sc")
+check(sc.scale == 1 and BAGS.profile.nyteMovers.sc == nil, "reset puts the scale back")
+
+-- layout sets (e.g. per spec)
+local sf = CreateFrame("Frame", nil, UIParent)
+sf:SetSize(50, 50)
+NC:RegisterMover(sf, "spec", { "CENTER", 0, 0 }, "Spec", BAGS, { sets = true })
+NC:SetMoverPosition("spec", 30, 30)
+check(BAGS.profile.nyteMovers.spec.x == 30, "no set: plain id")
+NC:SetMoverSet(BAGS, "holy")
+check(NC:GetMoverSet("NyteBags") == "holy" and sf.points[1][4] == 30, "a new set starts from the plain spot")
+NC:SetMoverPosition("spec", -40, 0)
+check(BAGS.profile.nyteMovers["spec@holy"].x == -40 and BAGS.profile.nyteMovers.spec.x == 30, "set saved under id@set")
+NC:SetMoverSet(BAGS, nil)
+check(sf.points[1][4] == 30, "back to the plain set")
+NC:SetMoverSet(BAGS, "holy")
+check(sf.points[1][4] == -40, "the set's spot comes back")
+NC:SetMoverSet(BAGS, nil)
+check(select(1, NC:RegisterMover(sf, "a@b")) == false, "'@' not allowed in ids")
+
+-- resize: the addon sizes the frame, the anchor corner stays
+local rz = CreateFrame("Frame", nil, UIParent)
+rz:SetSize(100, 50)
+local resized
+NC:RegisterMover(rz, "rz", { "CENTER", 0, 0 }, "Resize", BAGS, {
+  anchor = "TOPLEFT", resize = { minW = 60, minH = 20, maxW = 300,
+    onResize = function(w, h) resized = { w, h } rz:SetSize(w, h) end },
+})
+NC:SetMoverPosition("rz", -100, 100)
+NC:SetMoverSize("rz", 500, 10)
+check(resized[1] == 300 and resized[2] == 20, "size clamped to the bounds")
+check(BAGS.profile.nyteMovers.rz.x == -100 and BAGS.profile.nyteMovers.rz.y == 100, "resize keeps the top-left")
+
+-- custom storage + live label + overlay controls
+local mine = {}
+local cs = CreateFrame("Frame", nil, UIParent)
+cs:SetSize(40, 40)
+NC:RegisterMover(cs, "cs", { "CENTER", 0, 0 }, "Custom", false, {
+  get = function(id, key) return mine[key] end, set = function(id, pos, key) mine[key] = pos end,
+  labelFn = function(id) return "Custom " .. (cs.w or 0) end, scale = true, noSnapTo = true,
+})
+NC:SetMoverPosition("cs", 5, 6)
+check(mine.cs and mine.cs.x == 5 and (BAGS.profile.nyteMovers.cs == nil), "get/set storage used instead of the db")
+NC.errors = {}
+NC:SetMoversUnlocked(true)
+check(NC.movers.cs.overlay.text.text == "Custom 40", "labelFn label")
+check(NC.movers.rz.overlay.grip ~= nil and NC.movers.cs.overlay.scripts.OnMouseWheel ~= nil, "grip and wheel on the right overlays")
+NC.movers.cs.overlay.scripts.OnMouseWheel(NC.movers.cs.overlay, 1)
+check(NC:GetMoverScale("cs") == 1.05, "mouse wheel scales")
+check(_G.NyteCoreMoverPanel.scale.shown and not _G.NyteCoreMoverPanel.w.shown, "panel shows scale for a scalable mover")
+NC:SetMoversUnlocked(false)
+check(#NC.errors == 0, "no errors from the new mover options: " .. tostring(NC.errors[1]))
+
 ---------------------------------------------------------------------------
 -- Milestone 5: export / import (real LibSerialize + LibDeflate)
 ---------------------------------------------------------------------------
@@ -662,6 +750,84 @@ check(w.accept.shown and w.editBox.text == "", "paste window")
 w.editBox.text = "pasted"
 w.accept.scripts.OnClick(w.accept)
 check(accepted == "pasted" and w.shown and w.status.text == "nope", "failed import keeps the window open with the message")
+
+-- 0.8.0: text window size + buttons, Hex, inf/NaN, db options -----------------
+local steps = {}
+NC:ShowTextWindow({ title = "Two", width = 720, height = 540, readOnly = true, text = "log", buttons = {
+  { text = "Apply", onClick = function(t) steps[#steps + 1] = "apply" return true end },
+  { text = "Check", onClick = function(t, win) steps[#steps + 1] = "check" win:SetNote("checked") return true, "3 changes", true end },
+} })
+check(w.w == 720 and w.h == 540, "text window size")
+check(w.buttons[1].shown and w.buttons[2].shown and not w.buttons[3].shown, "two buttons shown")
+w.buttons[2].scripts.OnClick(w.buttons[2])
+check(steps[1] == "check" and w.shown and w.status.text == "3 changes" and w.note.text == "checked", "keepOpen keeps the window open")
+w.buttons[1].scripts.OnClick(w.buttons[1])
+check(steps[2] == "apply" and not w.shown, "ok closes it")
+NC:ShowTextWindow({ title = "Boom", buttons = { { text = "X", onClick = function() error("boom") end } } })
+NC.errors = {}
+w.buttons[1].scripts.OnClick(w.buttons[1])
+check(w.shown and #NC.errors == 1, "a failing button is reported, the window stays")
+NC:ShowTextWindow({ title = "small", width = 10, height = 10 })
+check(w.w == 320 and w.h == 200, "minimum size")
+w:Hide()
+
+check(NC:Hex("accent") == "ff8a7dff" and NC:Hex("warning") == "ffff9919", "Hex keeps the fixed values")
+check(NC:Hex("bgAlt") == "ff1a1a1f" and NC:Hex({ 1, 0, 0 }) == "ffff0000", "Hex for any token or color (got " .. NC:Hex("bgAlt") .. ")")
+check(NC:Color("hover", "x"):find("|cff47426", 1, true) ~= nil, "Color works for every token")
+
+local inf, ierr = NC:Export({ a = { b = 1 / 0 } })
+check(inf == nil and ierr:find("a.b", 1, true) and ierr:find("real number"), "Export refuses inf with its path")
+check(NC:Export({ n = 0 / 0 }) == nil and NC:Export({ [1 / 0] = 1 }) == nil, "Export refuses NaN values and inf keys")
+
+-- NewDB options
+_G.NyteOptsDB = nil
+local legacyHits = 0
+local optsDb = NC:NewDB("NyteOpts", { size = 10, color = { r = 1 }, roles = {}, list = { "x" } }, {
+  validate = function(prof) if type(prof.size) ~= "number" or prof.size > 100 then return nil, "size must be 1-100." end return prof end,
+  legacyImport = function(str)
+    legacyHits = legacyHits + 1
+    local v = str:match("^OLD1:(%d+)$")
+    if not v then return nil, "not an old string either." end
+    return { size = tonumber(v) }
+  end,
+  keepOnReset = { "roles" },
+  exportOmit = { "roles" },
+  repairTypes = true,
+})
+optsDb:OnReady(function() end)
+if not optsDb.ready then ev.scripts.OnEvent(ev, "ADDON_LOADED", "NyteOpts") end
+check(optsDb.ready, "opts db ready")
+optsDb.profile.roles.tank = "Nyte"
+optsDb.profile.size = 42
+optsDb.profile.color = 5 -- wrong type
+optsDb:SetProfile("Default")
+local estr = optsDb:ExportProfile()
+local back = NC:Import(estr, "NyteOpts")
+check(back and back.size == 42 and back.roles == nil, "exportOmit leaves roles out")
+local estr2 = optsDb:ExportProfile(nil, { omit = { "size" } })
+check(NC:Import(estr2, "NyteOpts").size == nil, "ExportProfile omit option")
+check(optsDb:ImportProfile("OLD1:7", "Legacy") == "Legacy" and _G.NyteOptsDB.profiles.Legacy.size == 7, "legacyImport reads an old string")
+local lname, lerr = optsDb:ImportProfile("garbage", "G")
+check(lname == nil and lerr == "not an old string either.", "legacyImport's message when neither format reads")
+local hits = legacyHits
+check(optsDb:ImportProfile(NC:Export({ size = 500 }, "NyteOpts"), "Big") == nil and legacyHits == hits, "validate refuses; NYTE strings never go to legacyImport")
+local changes, count = optsDb:PreviewImport(NC:Export({ size = 50 }, "NyteOpts"))
+check(changes and count >= 1 and changes[1][1] ~= nil, "PreviewImport lists changes")
+local sawSize
+for _, c in ipairs(changes) do if c[1] == "size" and c[2] == 42 and c[3] == 50 then sawSize = true end end
+check(sawSize, "PreviewImport: size 42 -> 50")
+local events = {}
+optsDb:RegisterCallback(function(_, e) events[#events + 1] = e end)
+local prof = optsDb.profile
+check(optsDb:ImportProfile(NC:Export({ size = 50 }, "NyteOpts"), nil, { into = "current" }) == "Default", "import into current")
+check(optsDb.profile == prof and prof.size == 50 and prof.roles.tank == "Nyte" and events[#events] == "import", "into current keeps the table, keepOnReset values and fires 'import'")
+optsDb:ResetProfile()
+check(prof.size == 10 and prof.roles.tank == "Nyte", "reset keeps keepOnReset values")
+prof.color = "red"
+optsDb:CopyProfile("Legacy")
+check(type(prof.color) == "table" and prof.color.r == 1, "repairTypes replaces a value of the wrong type")
+local d, dn = NC:DiffTables({ a = 1, b = { c = 2 }, gone = true }, { a = 1, b = { c = 3 }, new = 4 })
+check(dn == 3 and d[1][1] == "b.c" and d[2][1] == "gone" and d[3][1] == "new", "DiffTables")
 
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures
