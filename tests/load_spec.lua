@@ -829,5 +829,21 @@ check(type(prof.color) == "table" and prof.color.r == 1, "repairTypes replaces a
 local d, dn = NC:DiffTables({ a = 1, b = { c = 2 }, gone = true }, { a = 1, b = { c = 3 }, new = 4 })
 check(dn == 3 and d[1][1] == "b.c" and d[2][1] == "gone" and d[3][1] == "new", "DiffTables")
 
+-- Frames' findings: validate before repair, newer schema refused, overlay anchor
+local wn, werr2 = optsDb:ImportProfile(NC:Export({ size = "big" }, "NyteOpts"), "Typo")
+check(wn == nil and werr2 == "size must be 1-100.", "validate sees a wrong type before repairTypes fixes it")
+local nn, nerr = optsDb:ImportProfile(NC:Export({ size = 5, _schema = 99 }, "NyteOpts"), "Future")
+check(nn == nil and nerr:find("newer version", 1, true), "a string from a newer schema is refused")
+check(optsDb:ImportProfile(NC:Export({ size = 5, color = "x" }, "NyteOpts"), "Fixed") == "Fixed"
+  and type(_G.NyteOptsDB.profiles.Fixed.color) == "table", "repairTypes still runs after validate accepts")
+NC:SetMoversUnlocked(true)
+check(NC:SetMoverOverlayAnchor("cs", "TOPLEFT", "rz", "BOTTOMLEFT", 0, -4), "SetMoverOverlayAnchor")
+local csp = NC.movers.cs.overlay.points[1]
+check(#NC.movers.cs.overlay.points == 1 and csp[1] == "TOPLEFT" and csp[2] == NC.movers.rz.overlay and csp[3] == "BOTTOMLEFT" and csp[5] == -4, "overlay pinned to the other overlay")
+NC:SetMoverOverlayAnchor("cs")
+check(NC.movers.cs.overlay.points[1][2] == UIParent, "overlay back on its saved spot")
+check(NC:SetMoverOverlayAnchor("cs", "TOP", "nope") == false, "unknown relative mover refused")
+NC:SetMoversUnlocked(false)
+
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

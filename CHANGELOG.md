@@ -31,7 +31,11 @@ What the Frames, Bags and Toolkit sessions asked for in the suite alignment chec
 - `NyteCore:ShowTextWindow` takes `width`/`height`, `readOnly`, and a `buttons` list (up to 3). Each `onClick(text, window)` returns `ok, msg, keepOpen`, and the window has `SetText`, `GetText`, `SetStatus` and `SetNote`. The old `button`/`onAccept` form still works.
 - `NyteCore:Hex(name)` gives a hex code for every color token, and `NyteCore:Color` now works with every token.
 - `NyteCore:Export` refuses inf, NaN, functions and userdata (LibSerialize turned 1/0 into 0), and names the path.
-- Tests: 256 load checks.
+- From Nyte Frames' first tests on build 8:
+  - imports run `validate` before `repairTypes`, so a wrong-typed value is refused instead of quietly reset;
+  - a string from a newer schema is refused;
+  - new `NyteCore:SetMoverOverlayAnchor(id, point, relId, relPoint, x, y)` pins an overlay to another one while unlocked (for dependent groups during a drag).
+- Tests: 263 load checks.
 
 ## 0.7.0 (2026-12-01)
 Style gaps found while retrofitting the Paladin Toolkit. Everything is additive; build 7.

@@ -21,8 +21,11 @@
 --   charSvName = character variable name (default addonName .. "CharDB")
 --   (build 8+)
 --   validate     = function(profile, db) -> profile | nil, message. Runs on
---                  every import (after migrations and defaults); return a
---                  cleaned table, or nil + message to refuse the import.
+--                  every import, after migrations and after missing values
+--                  are filled, but before repairTypes, so it sees wrong
+--                  values as they came in. Return a cleaned table, or nil +
+--                  message to refuse the import. Strings from a newer schema
+--                  are refused before validate runs.
 --   legacyImport = function(str) -> table | nil, message. Reads an older
 --                  string format (e.g. before the addon used NyteCore) when
 --                  the string isn't a NYTE export.
@@ -470,7 +473,13 @@ copy.files[#copy.files + 1] = function(NC)
       data = ldata
     end
     if not data then return nil, ierr end
-    local p = fillFor(db, migrate(db, deepCopy(data)))
+    local from = tonumber(data._schema)
+    if from and from > db.schema then
+      return nil, "that string is from a newer version of " .. db.addon .. "; update it to import this."
+    end
+    -- validate sees the values as imported (missing ones filled, nothing
+    -- replaced); repairTypes only runs on what validate accepted
+    local p = fill(migrate(db, deepCopy(data)), db.defaults)
     if db.validate then
       local ok, clean, verr = pcall(db.validate, p, db)
       if not ok then
@@ -480,6 +489,7 @@ copy.files[#copy.files + 1] = function(NC)
       if type(clean) ~= "table" then return nil, verr or "those settings aren't valid." end
       p = clean
     end
+    if db.repairTypes then fillRepair(p, db.defaults) end
     return p
   end
 

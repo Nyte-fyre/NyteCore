@@ -850,6 +850,28 @@ copy.files[#copy.files + 1] = function(NC)
     return true
   end
 
+  -- While unlocked: pins mover id's overlay to another mover's overlay (or
+  -- UIParent when relId is nil), e.g. so a dependent group follows a frame
+  -- being dragged (call it from that frame's onMove). Nothing is saved.
+  -- NyteCore:SetMoverOverlayAnchor(id) puts the overlay back on its saved spot.
+  function NC:SetMoverOverlayAnchor(id, point, relId, relPoint, x, y)
+    local m = movers[id]
+    if not m or not m.overlay then return false end
+    if point == nil then
+      placeOverlay(m)
+      return true
+    end
+    local rel = UIParent
+    if relId ~= nil then
+      local r = movers[relId]
+      if not (r and r.overlay) then return false end
+      rel = r.overlay
+    end
+    m.overlay:ClearAllPoints()
+    m.overlay:SetPoint(point, rel, relPoint or point, x or 0, y or 0)
+    return true
+  end
+
   -- Scale for a mover registered with opts.scale (e.g. 1.2 = 120%).
   function NC:SetMoverScale(id, scale)
     local m = movers[id]
