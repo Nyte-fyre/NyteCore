@@ -67,13 +67,27 @@ copy.files[#copy.files + 1] = function(NC)
   end
   NC.DeepCopy = function(_, v) return deepCopy(v) end
 
+  -- A list default ({ "a", "b" }: keys 1..n only) is one value: once the
+  -- saved table exists it is never filled entry by entry, so entries the
+  -- player removed don't come back.
+  local function isList(t)
+    local n = #t
+    if n == 0 then return false end
+    local count = 0
+    for k in pairs(t) do
+      if type(k) ~= "number" or k < 1 or k > n or k % 1 ~= 0 then return false end
+      count = count + 1
+    end
+    return count == n
+  end
+
   -- Fills keys missing from dst with copies of src's values; recurses into
-  -- tables both sides have. Never overwrites or removes.
+  -- tables both sides have (not into lists). Never overwrites or removes.
   local function fill(dst, src)
     for k, v in pairs(src) do
       if dst[k] == nil then
         dst[k] = deepCopy(v)
-      elseif type(v) == "table" and type(dst[k]) == "table" then
+      elseif type(v) == "table" and type(dst[k]) == "table" and not isList(v) then
         fill(dst[k], v)
       end
     end
@@ -87,7 +101,7 @@ copy.files[#copy.files + 1] = function(NC)
       local cur = dst[k]
       if cur == nil or type(cur) ~= type(v) then
         dst[k] = deepCopy(v)
-      elseif type(v) == "table" then
+      elseif type(v) == "table" and not isList(v) then
         fillRepair(cur, v)
       end
     end

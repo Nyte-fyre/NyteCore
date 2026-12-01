@@ -19,7 +19,13 @@
 --              maxScale (default 0.5 / 2).
 --   sets     = true: positions are kept per "set" (e.g. per spec); the addon
 --              picks the set with NyteCore:SetMoverSet(owner, name). A set with
---              nothing saved yet uses the mover's normal position.
+--              nothing saved yet uses its setDefaults entry, else the mover's
+--              normal position.
+--   setDefaults = { [set] = { point = <defaultPoint>, scale = n } }: a
+--              different default spot / scale per set (reset goes back to it).
+-- Saved scales are clamped to minScale..maxScale whenever they're applied.
+-- Widgets drawn above the overlay (clickable icons) can pass drags, clicks
+-- and the wheel to the mover: NyteCore:AddMoverHandle(id, widget).
 --   onMove   = fn(id, x, y, point, dragging): after every save, and live while
 --              dragging (dragging = true, ~20 times a second).
 --   labelFn  = fn(id) -> string: overlay label, re-read whenever it's placed.
@@ -130,13 +136,33 @@ copy.files[#copy.files + 1] = function(NC)
     return type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number"
   end
 
-  -- The saved position for the current set (falling back to the plain id),
-  -- or nil for "use the default".
+  -- the set's own default ({ point = normalized, scale = n }) or nil
+  local function setDefault(m)
+    if not (m.sets and m.setDefaults) then return nil end
+    local s = moverSets[ownerKey(m.owner)]
+    return s and m.setDefaults[s] or nil
+  end
+
+  -- The saved position for the current set, or nil for "use the default".
+  -- A set with nothing saved uses its setDefaults entry if it has one, else
+  -- the plain id's saved spot.
   local function readPos(m)
     local key = keyOf(m)
     local pos = rawRead(m, key)
-    if not validPos(pos) and key ~= m.id then pos = rawRead(m, m.id) end
+    if not validPos(pos) and key ~= m.id and not setDefault(m) then pos = rawRead(m, m.id) end
     return validPos(pos) and pos or nil
+  end
+
+  -- default SetPoint args and scale for the current set
+  local function defaultFor(m)
+    local d = setDefault(m)
+    if d then return d.point or m.default, d.scale or m.baseScale end
+    return m.default, m.baseScale
+  end
+
+  local function clampScale(m, s)
+    if type(s) ~= "number" or s ~= s then return nil end
+    return math.max(m.minScale, math.min(m.maxScale, s))
   end
 
   local function options()
@@ -264,9 +290,11 @@ copy.files[#copy.files + 1] = function(NC)
     local f = m.frame
     convertAnchor(m)
     local pos = readPos(m)
+    local d, dScale = defaultFor(m)
     NC:AfterCombat(function()
       if m.scalable and f.SetScale then
-        local s = (pos and type(pos.scale) == "number") and pos.scale or m.baseScale
+        -- a saved scale is clamped, so a bad value never reaches the frame
+        local s = (pos and clampScale(m, pos.scale)) or clampScale(m, dScale)
         if s then pcall(f.SetScale, f, s) end
       end
       f:ClearAllPoints()
@@ -275,7 +303,6 @@ copy.files[#copy.files + 1] = function(NC)
         local point = pos.point or "CENTER"
         f:SetPoint(point, UIParent, "CENTER", pos.x * us / fs, pos.y * us / fs)
       else
-        local d = m.default
         f:SetPoint(d[1], d[2], d[3], d[4], d[5])
       end
     end, "mover:" .. m.id)
@@ -429,8 +456,10 @@ copy.files[#copy.files + 1] = function(NC)
 
   local function currentScale(m)
     local pos = readPos(m)
-    if pos and type(pos.scale) == "number" then return pos.scale end
-    return m.baseScale or 1
+    local s = pos and clampScale(m, pos.scale)
+    if s then return s end
+    local _, dScale = defaultFor(m)
+    return clampScale(m, dScale) or 1
   end
 
   -- New size in frame units: the addon resizes, the anchor corner stays.
@@ -784,6 +813,18 @@ copy.files[#copy.files + 1] = function(NC)
       m.baseScale = (frame.GetScale and frame:GetScale()) or 1
     end
     m.sets = opts.sets and true or false
+    m.setDefaults = nil
+    if m.sets and type(opts.setDefaults) == "table" then
+      m.setDefaults = {}
+      for name, d in pairs(opts.setDefaults) do
+        if type(d) == "table" then
+          m.setDefaults[tostring(name)] = {
+            point = d.point and normalizeDefault(d.point) or nil,
+            scale = tonumber(d.scale),
+          }
+        end
+      end
+    end
     m.onMove = type(opts.onMove) == "function" and opts.onMove or nil
     m.labelFn = type(opts.labelFn) == "function" and opts.labelFn or nil
     m.noSnapTo = opts.noSnapTo
@@ -927,6 +968,42 @@ copy.files[#copy.files + 1] = function(NC)
     return true
   end
 
+  -- Handles: a widget that sits above the mover's overlay (clickable icons
+  -- on a bar, say) passes input to the mover while unlocked: left-drag moves
+  -- it, left-click selects it, right-click resets it, and the mouse wheel
+  -- scales it (opts.scale movers). When locked the widget is untouched; its
+  -- own scripts always run too (they're hooked, not replaced).
+  local function setHandleWheel(m)
+    if not (m.handles and m.scalable) then return end
+    for w in pairs(m.handles) do
+      pcall(w.EnableMouseWheel, w, NC.moversUnlocked and m.enabled)
+    end
+  end
+
+  function NC:AddMoverHandle(id, widget)
+    local m = movers[id]
+    if not m or type(widget) ~= "table" or not widget.HookScript then return false end
+    m.handles = m.handles or {}
+    if m.handles[widget] then return true end
+    m.handles[widget] = true
+    pcall(widget.RegisterForDrag, widget, "LeftButton")
+    local function live()
+      local o = m.overlay
+      if NC.moversUnlocked and m.enabled and o and o:IsShown() then return o end
+    end
+    local function forward(script, ...)
+      local o = live()
+      local fn = o and o:GetScript(script)
+      if fn then fn(o, ...) end
+    end
+    widget:HookScript("OnDragStart", function() forward("OnDragStart") end)
+    widget:HookScript("OnDragStop", function() forward("OnDragStop") end)
+    widget:HookScript("OnMouseDown", function(_, button) forward("OnMouseDown", button) end)
+    widget:HookScript("OnMouseWheel", function(_, delta) if m.scalable then forward("OnMouseWheel", delta) end end)
+    setHandleWheel(m)
+    return true
+  end
+
   -- fn(unlocked) whenever movers are locked or unlocked.
   function NC:RegisterMoverCallback(fn)
     if type(fn) == "function" then callbacks[#callbacks + 1] = fn end
@@ -967,6 +1044,7 @@ copy.files[#copy.files + 1] = function(NC)
       end
       if panel then panel:Hide() end
     end
+    for _, id in ipairs(moverOrder) do setHandleWheel(movers[id]) end
     updateGrid()
     if updatePanel then updatePanel() end
     fireCallbacks()

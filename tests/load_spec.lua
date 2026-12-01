@@ -58,6 +58,8 @@ local function region(kind)
       elseif k == "GetParent" then return self.parent
       elseif k == "GetEffectiveScale" then return self.scale or 1
       elseif k == "SetScale" then self.scale = a[1]
+      elseif k == "GetScript" then return self.scripts[a[1]]
+      elseif k == "EnableMouseWheel" then self.wheel = a[1]
       elseif k == "GetScale" then return self.scale or 1
       elseif k == "IsProtected" then return self.protected
       elseif k == "GetCenter" then return self.cx, self.cy
@@ -844,6 +846,67 @@ NC:SetMoverOverlayAnchor("cs")
 check(NC.movers.cs.overlay.points[1][2] == UIParent, "overlay back on its saved spot")
 check(NC:SetMoverOverlayAnchor("cs", "TOP", "nope") == false, "unknown relative mover refused")
 NC:SetMoversUnlocked(false)
+
+-- Toolkit's findings --------------------------------------------------------
+-- 1. list defaults are one value: removed entries don't come back
+local filled = NC:FillDefaults({ list = { "x" }, map = { a = 1 } }, { list = { "x", "y" }, map = { a = 0, b = 2 } })
+check(#filled.list == 1 and filled.map.b == 2, "lists aren't filled entry by entry; maps still are")
+_G.NyteListDB = nil
+local listDb = NC:NewDB("NyteList", { spells = { "a", "b", "c" } })
+if not listDb.ready then ev.scripts.OnEvent(ev, "ADDON_LOADED", "NyteList") end
+listDb.profile.spells = { "a" }
+listDb:SetProfile("Other")
+check(#listDb.profile.spells == 3, "a new profile still gets the whole default list")
+listDb:SetProfile("Default")
+check(#listDb.profile.spells == 1, "a trimmed list stays trimmed after a reload / switch")
+
+-- 2. a saved scale is clamped when applied
+BAGS.profile.nyteMovers.sc = { x = 0, y = 0, scale = 40 }
+NC:ApplyMover("sc")
+check(sc.scale == 2 and NC:GetMoverScale("sc") == 2, "saved 4000% scale applied as the max (2)")
+BAGS.profile.nyteMovers.sc = { x = 0, y = 0, scale = 0 / 0 }
+NC:ApplyMover("sc")
+check(sc.scale == 1, "NaN scale falls back to the base scale")
+NC:ResetMover("sc")
+
+-- 3. handles above the overlay
+local icon = CreateFrame("Button", nil, sc)
+check(NC:AddMoverHandle("sc", icon) and NC:AddMoverHandle("sc", icon), "AddMoverHandle (twice is fine)")
+check(NC:AddMoverHandle("nope", icon) == false, "unknown mover refused")
+fire(icon, "OnDragStart")
+check(not NC.movers.sc.overlay or not NC.movers.sc.overlay.moving, "locked: the handle does nothing")
+NC.errors = {}
+NC:SetMoversUnlocked(true)
+check(icon.wheel == true, "handle takes the wheel while unlocked")
+fire(icon, "OnMouseWheel", 1)
+check(NC:GetMoverScale("sc") == 1.05, "wheel on the handle scales the mover")
+fire(icon, "OnMouseDown", "LeftButton")
+check(_G.NyteCoreMoverPanel.selected.text == "Scaled", "click on the handle selects the mover")
+NC.movers.sc.overlay.cx, NC.movers.sc.overlay.cy = 960 + 30, 540 - 30
+fire(icon, "OnDragStart")
+fire(icon, "OnDragStop")
+check(BAGS.profile.nyteMovers.sc.x == 30 and BAGS.profile.nyteMovers.sc.y == -30, "drag on the handle moves the mover")
+fire(icon, "OnMouseDown", "RightButton")
+check(BAGS.profile.nyteMovers.sc == nil, "right-click on the handle resets")
+NC:SetMoversUnlocked(false)
+check(icon.wheel == false and #NC.errors == 0, "wheel given back when locked: " .. tostring(NC.errors[1]))
+
+-- 4. a default spot and scale per set
+local seal = CreateFrame("Frame", nil, UIParent)
+seal:SetSize(80, 30)
+NC:RegisterMover(seal, "seal", { "CENTER", 0, -100 }, "Seal", BAGS, {
+  sets = true, scale = true, setDefaults = { holy = { point = { "CENTER", 120, -100 }, scale = 0.8 } },
+})
+NC:SetMoverPosition("seal", 0, -50)
+NC:SetMoverSet(BAGS, "holy")
+check(seal.points[1][4] == 120 and seal.scale == 0.8, "holy uses its own default spot and scale, not the plain saved spot")
+NC:SetMoverPosition("seal", 200, -100)
+check(seal.points[1][4] == 250 and BAGS.profile.nyteMovers["seal@holy"].x == 200, "holy saves its own spot (frame offset in its 0.8 scale)")
+NC:ResetMover("seal")
+check(seal.points[1][4] == 120 and seal.scale == 0.8, "reset goes back to the set's default")
+NC:SetMoverSet(BAGS, "ret")
+check(seal.points[1][5] == -50 and seal.scale == 1, "a set without setDefaults uses the plain saved spot")
+NC:SetMoverSet(BAGS, nil)
 
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

@@ -35,7 +35,12 @@ What the Frames, Bags and Toolkit sessions asked for in the suite alignment chec
   - imports run `validate` before `repairTypes`, so a wrong-typed value is refused instead of quietly reset;
   - a string from a newer schema is refused;
   - new `NyteCore:SetMoverOverlayAnchor(id, point, relId, relPoint, x, y)` pins an overlay to another one while unlocked (for dependent groups during a drag).
-- Tests: 263 load checks.
+- From the Paladin Toolkit's review:
+  - Default lists (`{ "a", "b" }`) are one value: once a profile has the list, entries the player removed aren't filled back in. Tables with named keys still fill as before.
+  - A saved mover scale is clamped to `minScale`..`maxScale` (and NaN ignored) whenever it's applied.
+  - New `NyteCore:AddMoverHandle(id, widget)`: clickable icons drawn above a mover's overlay pass drags, clicks, right-click reset and the mouse wheel to the mover while unlocked.
+  - `RegisterMover` opts `setDefaults = { [set] = { point, scale } }`: a different default spot and scale per set; reset goes back to it.
+- Tests: 281 load checks.
 
 ## 0.7.0 (2026-12-01)
 Style gaps found while retrofitting the Paladin Toolkit. Everything is additive; build 7.
