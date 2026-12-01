@@ -980,12 +980,17 @@ copy.files[#copy.files + 1] = function(NC)
     end
   end
 
-  function NC:AddMoverHandle(id, widget)
+  -- opts: { rightClick = false } leaves right-click to the widget (no reset).
+  function NC:AddMoverHandle(id, widget, opts)
     local m = movers[id]
     if not m or type(widget) ~= "table" or not widget.HookScript then return false end
     m.handles = m.handles or {}
-    if m.handles[widget] then return true end
-    m.handles[widget] = true
+    local noRight = type(opts) == "table" and opts.rightClick == false
+    if m.handles[widget] then
+      m.handles[widget] = noRight and "noRight" or true
+      return true
+    end
+    m.handles[widget] = noRight and "noRight" or true
     pcall(widget.RegisterForDrag, widget, "LeftButton")
     local function live()
       local o = m.overlay
@@ -998,7 +1003,10 @@ copy.files[#copy.files + 1] = function(NC)
     end
     widget:HookScript("OnDragStart", function() forward("OnDragStart") end)
     widget:HookScript("OnDragStop", function() forward("OnDragStop") end)
-    widget:HookScript("OnMouseDown", function(_, button) forward("OnMouseDown", button) end)
+    widget:HookScript("OnMouseDown", function(_, button)
+      if button == "RightButton" and m.handles[widget] == "noRight" then return end
+      forward("OnMouseDown", button)
+    end)
     widget:HookScript("OnMouseWheel", function(_, delta) if m.scalable then forward("OnMouseWheel", delta) end end)
     setHandleWheel(m)
     return true

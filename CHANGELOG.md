@@ -38,7 +38,7 @@ What the Frames, Bags and Toolkit sessions asked for in the suite alignment chec
 - From the Paladin Toolkit's review:
   - Default lists (`{ "a", "b" }`) are one value: once a profile has the list, entries the player removed aren't filled back in. Tables with named keys still fill as before.
   - A saved mover scale is clamped to `minScale`..`maxScale` (and NaN ignored) whenever it's applied.
-  - New `NyteCore:AddMoverHandle(id, widget)`: clickable icons drawn above a mover's overlay pass drags, clicks, right-click reset and the mouse wheel to the mover while unlocked.
+  - New `NyteCore:AddMoverHandle(id, widget)`: clickable icons drawn above a mover's overlay pass drags, clicks, right-click reset and the mouse wheel to the mover while unlocked. `AddMoverHandle(id, widget, { rightClick = false })` leaves right-click to the widget.
   - `RegisterMover` opts `setDefaults = { [set] = { point, scale } }`: a different default spot and scale per set; reset goes back to it.
 - Tests: 281 load checks.
 
