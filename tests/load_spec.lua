@@ -110,7 +110,7 @@ local NC = _G.NyteCore
 local ev = NC.eventFrame
 
 check(NC == _G.NyteCoreCandidates.winner and ns.NyteCoreCopy, "standalone copy elected")
-check(NC.version == 1 and NC.BUILD == 6 and NC.release == "0.6.0", "version is 1, build 6")
+check(NC.version == 1 and NC.BUILD == 7 and NC.release == "0.7.0", "version is 1, build 7")
 check(NC.path == "Interface\\AddOns\\NyteCore\\" and NC.embedded == false, "standalone path")
 
 -- style tokens from the contract
@@ -192,6 +192,27 @@ NC:StyleIcon(icon)
 check(icon.coord[1] == s.iconTrim and icon.coord[2] == 1 - s.iconTrim, "icon trimmed")
 check(#icon.points == 2 and icon.points[1][4] == 1, "icon inset 1px")
 check(holder.nyteIconBg ~= nil, "icon parent has border fill")
+
+-- 0.7.0 additions
+check(s.colors.warning and NC:Color("warning", "x"):find("ffff9919"), "warning color token")
+local big = CreateFrame("Frame")
+local ic = NC:CreateIcon(big, 18, "x")
+check(ic.icon and ic.w == 18 and ic.nyteIconBg ~= nil and big.nyteIconBg == nil, "CreateIcon fills its own holder, not the parent")
+local other = CreateFrame("Frame")
+local t2 = big:CreateTexture()
+NC:StyleIcon(t2, { frame = other })
+check(other.nyteIconBg ~= nil and t2.points[1][2] == other, "StyleIcon opts.frame")
+local boxed = CreateFrame("Frame")
+NC:StyleFrame(boxed)
+local red = NC:AddBorder(boxed, "danger", { key = "missing" })
+check(red and red.nyteStyle.edges and boxed.nyteStyle.edges ~= red.nyteStyle.edges, "AddBorder: second border on a child frame")
+check(red.nyteStyle.edges[1].color[1] == s.colors.danger[1], "AddBorder color")
+check(NC:AddBorder(boxed, "warning", { key = "missing" }) == red and red.nyteStyle.edges[1].color[1] == s.colors.warning[1], "AddBorder same key reuses + recolors")
+local g = NC:ShowGlow(boxed, { color = "gold", size = 4 })
+check(g and g.shown and #g.outer == 4 and g.inner[1].color[1] == s.colors.gold[1], "ShowGlow")
+check(NC:ShowGlow(boxed) == g, "ShowGlow reuses its frame")
+NC:HideGlow(boxed)
+check(not g.shown, "HideGlow")
 
 -- colors
 local r = NC:ClassColor("player")

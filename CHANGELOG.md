@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 (2026-12-01)
+Style gaps found while retrofitting the Paladin Toolkit. Everything is additive; build 7.
+- `colors.warning` (orange) and `hex.warning`: "there, but not as it should be". It sits between `ok` and `danger`, so gold stays a flavour color.
+- `NyteCore:CreateIcon(parent, size, texturePath)`: a small holder frame with a styled icon inside (`holder.icon`), so a title icon no longer stretches over its whole parent. `StyleIcon(texture, { frame = f })` insets the icon into another frame instead of its parent.
+- `NyteCore:AddBorder(frame, color, { size, offset, key })`: an extra pixel border on its own child frame, for a second edge such as a red "missing" outline. Calling it again with the same `key` reuses that border and recolors it.
+- `NyteCore:ShowGlow(frame, { color, size, pulse })` / `NyteCore:HideGlow(frame)`: a pulsing edge glow built from plain textures (no Blizzard glow code), for "ready" or "max stacks".
+- Tests for the new helpers.
+
 ## 0.6.0 (2026-11-30)
 M6-EMBED: NyteCore can be embedded in any Nyte addon, and still runs standalone.
 - `embed.xml` lists the files in load order. A consumer's `.toc` adds `Libs\NyteCore\embed.xml`; the standalone `NyteCore.toc` lists the same file.

@@ -2,7 +2,7 @@
 ## Title: Nyte Core
 ## Notes: Shared look, settings window, movers and import/export for the Nyte UI addons.
 ## Author: Nyte
-## Version: 0.6.0
+## Version: 0.7.0
 ## X-License: MIT
 
 # Interface 16001 = WoW: Forever (retail engine). Features are probed at run

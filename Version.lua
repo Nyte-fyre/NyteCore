@@ -20,8 +20,8 @@
 -- NyteCoreReady and the election function) backward compatible: whichever
 -- copy loads first runs the election for everyone.
 local NYTECORE_API = 1        -- contract version; consumers require a minimum
-local NYTECORE_BUILD = 6      -- +1 for every release (0.6.0 = 6)
-local NYTECORE_RELEASE = "0.6.0"
+local NYTECORE_BUILD = 7      -- +1 for every release (0.7.0 = 7)
+local NYTECORE_RELEASE = "0.7.0"
 local PROTOCOL = 1
 
 local addonName, ns = ...

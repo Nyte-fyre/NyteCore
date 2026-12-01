@@ -24,13 +24,14 @@ copy.files[#copy.files + 1] = function(NC)
       textDim     = { 0.53, 0.53, 0.53, 1 },
       danger      = { 1, 0.27, 0.2, 1 },
       ok          = { 0.61, 0.88, 0.44, 1 },
+      warning     = { 1, 0.6, 0.1, 1 },         -- there, but not as it should be (between ok and danger)
       gold        = { 1, 0.82, 0.25, 1 },       -- Paladin Toolkit accent, for flavour details
       unitBg      = { 0.06, 0.06, 0.07, 0.9 },  -- behind unit frame bars
       mover       = { 0.42, 0.36, 0.75, 0.45 }, -- unlocked mover fill
     },
     hex = {
       accent = "ff8a7dff", textDim = "ff888888", danger = "ffff4533",
-      ok = "ff9be070", gold = "ffffd140",
+      ok = "ff9be070", gold = "ffffd140", warning = "ffff9919",
     },
     font = "Friz Quadrata TT",   -- LibSharedMedia name; NyteCore:Font() resolves it
     fontSize = 11,
@@ -295,9 +296,13 @@ copy.files[#copy.files + 1] = function(NC)
   end
 
   ---------------------------------------------------------------------------
-  -- StyleIcon(texture, opts): standard trim + inset. The texture's parent gets
-  -- a black fill so the inset shows as a 1 px border.
-  -- opts: { inset = number (default style.iconInset), noInset = bool }
+  -- StyleIcon(texture, opts): standard trim + inset. The texture is placed
+  -- inside a frame (default: its parent) that gets a black fill, so the inset
+  -- shows as a 1 px border.
+  -- opts: { inset = number (default style.iconInset), noInset = bool,
+  --         frame = the frame to fill instead of the parent }
+  -- An icon that must not cover its whole parent: use NC:CreateIcon, or pass
+  -- noInset and position it yourself.
   ---------------------------------------------------------------------------
   function NC:StyleIcon(texture, opts)
     if not texture then return texture end
@@ -305,7 +310,7 @@ copy.files[#copy.files + 1] = function(NC)
     local t = NC.style.iconTrim
     texture:SetTexCoord(t, 1 - t, t, 1 - t)
     if opts.noInset then return texture end
-    local parent = texture.GetParent and texture:GetParent()
+    local parent = opts.frame or (texture.GetParent and texture:GetParent())
     if not parent then return texture end
     local function apply()
       local inset = pixelSize(parent, opts.inset or NC.style.iconInset)
@@ -325,6 +330,117 @@ copy.files[#copy.files + 1] = function(NC)
       apply()
     end
     return texture
+  end
+
+  -- CreateIcon(parent, size, texturePath): a small holder frame with a styled
+  -- icon texture inside (holder.icon). Position the holder like any frame;
+  -- the icon never stretches over the parent.
+  function NC:CreateIcon(parent, size, texturePath)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(size or 16, size or 16)
+    holder.icon = holder:CreateTexture(nil, "ARTWORK")
+    if texturePath then holder.icon:SetTexture(texturePath) end
+    NC:StyleIcon(holder.icon)
+    return holder
+  end
+
+  ---------------------------------------------------------------------------
+  -- AddBorder(frame, color, opts): an extra pixel border on its own child
+  -- frame, so one frame can show several (its StyleFrame edge plus, say, a
+  -- red "missing" edge). Returns the border frame: :Show() / :Hide(), and
+  -- recolor it with NC:SetBorderColor(border, ...).
+  -- opts: { size = px (default style.borderSize), offset = px outward
+  --         (negative = inward, default 0), key = name to reuse one border }
+  -- Calling it again with the same key returns the same border, recolored.
+  ---------------------------------------------------------------------------
+  function NC:AddBorder(frame, color, opts)
+    if not frame then return nil end
+    opts = opts or {}
+    frame.nyteBorders = frame.nyteBorders or {}
+    local key = opts.key or (#frame.nyteBorders + 1)
+    local b = frame.nyteBorders[key]
+    if not b then
+      b = CreateFrame("Frame", nil, frame)
+      b:SetFrameLevel((frame.GetFrameLevel and frame:GetFrameLevel() or 0) + 2)
+      local o = opts.offset or 0
+      b:SetPoint("TOPLEFT", frame, "TOPLEFT", -o, o)
+      b:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+      if b.EnableMouse then b:EnableMouse(false) end
+      frame.nyteBorders[key] = b
+    end
+    applyStyle(b, { bg = false, border = color or "danger", borderSize = opts.size })
+    b:Show()
+    return b
+  end
+
+  ---------------------------------------------------------------------------
+  -- Glow: ShowGlow(frame, opts) / HideGlow(frame). A soft pulsing edge around
+  -- a frame for "ready" or "max stacks". Made of plain textures on a child
+  -- frame: safe on secure buttons and in combat (no Blizzard glow code).
+  -- opts: { color = name or {r,g,b,a} (default "accent"), size = px outward
+  --         (default 3), pulse = false to hold steady }
+  -- Calling ShowGlow again just updates the color and size.
+  ---------------------------------------------------------------------------
+  local function glowFrame(frame)
+    local g = frame.nyteGlow
+    if g then return g end
+    g = CreateFrame("Frame", nil, frame)
+    g:SetFrameLevel((frame.GetFrameLevel and frame:GetFrameLevel() or 0) + 3)
+    if g.EnableMouse then g:EnableMouse(false) end
+    g.outer = makeEdges(g, "OVERLAY") -- soft wide edge
+    g.inner = makeEdges(g, "OVERLAY") -- bright 1 px edge
+    for _, t in ipairs(g.outer) do pcall(t.SetBlendMode, t, "ADD") end
+    if g.CreateAnimationGroup then
+      local ok, ag = pcall(g.CreateAnimationGroup, g)
+      if ok and ag then
+        local a = ag:CreateAnimation("Alpha")
+        a:SetFromAlpha(1)
+        a:SetToAlpha(0.35)
+        a:SetDuration(0.6)
+        ag:SetLooping("BOUNCE")
+        g.pulse = ag
+      end
+    end
+    frame.nyteGlow = g
+    return g
+  end
+
+  local function sizeEdges(edges, px)
+    for _, t in ipairs(edges) do
+      if t.nyteHorizontal then t:SetHeight(px) else t:SetWidth(px) end
+    end
+  end
+
+  function NC:ShowGlow(frame, opts)
+    if not frame then return nil end
+    opts = opts or {}
+    local g = glowFrame(frame)
+    local size = opts.size or 3
+    g:ClearAllPoints()
+    g:SetPoint("TOPLEFT", frame, "TOPLEFT", -size, size)
+    g:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", size, -size)
+    local r, gg, b = unpackColor(colorOf(opts.color, NC.style.colors.accent))
+    for _, t in ipairs(g.outer) do t:SetVertexColor(r, gg, b, 0.45) end
+    for _, t in ipairs(g.inner) do t:SetVertexColor(r, gg, b, 1) end
+    sizeEdges(g.outer, pixelSize(g, size))
+    sizeEdges(g.inner, pixelSize(g, 1))
+    g:Show()
+    if g.pulse then
+      if opts.pulse == false then
+        g.pulse:Stop()
+        if g.SetAlpha then g:SetAlpha(1) end
+      elseif not g.pulse:IsPlaying() then
+        g.pulse:Play()
+      end
+    end
+    return g
+  end
+
+  function NC:HideGlow(frame)
+    local g = frame and frame.nyteGlow
+    if not g then return end
+    if g.pulse then g.pulse:Stop() end
+    g:Hide()
   end
 
   ---------------------------------------------------------------------------
