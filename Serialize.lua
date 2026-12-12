@@ -110,7 +110,8 @@ copy.files[#copy.files + 1] = function(NC)
   ---------------------------------------------------------------------------
   -- ShowTextWindow(opts): a copy / paste window. opts:
   --   title, text, note
-  --   width, height      (default 460 x 300; at least 320 x 200)
+  --   width, height      (default 460 x 300; at least 320 x 200). The player
+  --                      can resize it with the corner grip while it's open.
   --   readOnly = true    text can be selected and copied but not changed
   --   buttons = { { text = "Check", onClick = fn(text, window) -> ok, msg, keepOpen }, ... }
   --     up to 3, right to left in list order. ok = true closes the window
@@ -211,6 +212,13 @@ copy.files[#copy.files + 1] = function(NC)
     end
     tw.accept = tw.buttons[1] -- older name
 
+    -- widths that follow the window (everything else is anchored)
+    function tw.Layout(w)
+      tw.note:SetWidth(w - 2 * s.pad)
+      e:SetWidth(w - 2 * s.pad - 10)
+      tw.status:SetWidth(math.max(120, w - 2 * s.pad - 330))
+    end
+
     function tw:SetText(str)
       tw.fixedText = str or ""
       e:SetText(str or "")
@@ -224,13 +232,10 @@ copy.files[#copy.files + 1] = function(NC)
   function NC:ShowTextWindow(opts)
     opts = opts or {}
     if not tw then buildTextWindow() end
-    local s = NC.style
     local w = math.max(320, tonumber(opts.width) or 460)
     local h = math.max(200, tonumber(opts.height) or 300)
-    tw:SetSize(w, h)
-    tw.note:SetWidth(w - 2 * s.pad)
-    tw.editBox:SetWidth(w - 2 * s.pad - 10)
-    tw.status:SetWidth(math.max(120, w - 2 * s.pad - 330))
+    NC:AddResizeGrip(tw, { minW = 320, minH = 200, defaultW = w, defaultH = h, onResize = tw.Layout })
+    tw:NyteSetSize(w, h)
     tw.title:SetText(opts.title or "Nyte UI")
     tw.note:SetText(opts.note or "")
     tw.status:SetText("")

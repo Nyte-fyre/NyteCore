@@ -6,17 +6,36 @@
 -- build may return the content height; otherwise it is measured. Pages
 -- scroll when taller than the window. Every widget's :Refresh() is called
 -- when its tab is shown, so values stay current after a profile switch.
+-- The window is resizable (corner grip; right-click the grip for the default
+-- size). Pages are laid out for the default width, which is also the
+-- minimum; content is as wide as the window, so a page can anchor to it.
 --
 -- Like the Nyte Frames window, it won't open in combat and closes when
 -- combat starts (modules may touch secure frames from their settings).
 local copy = select(2, ...).NyteCoreCopy
 copy.files[#copy.files + 1] = function(NC)
-  local WIDTH, HEIGHT = 600, 480
-  local TAB_Y, PAGE_TOP = -40, -72
+  local WIDTH, HEIGHT = 600, 480 -- default size; WIDTH is also the minimum
+  local MIN_HEIGHT = 300
+  local TAB_Y = -40
+  local pageTop = -72 -- moves down when the tabs need more than one row
 
   local modules, moduleOrder = {}, {}
   local window, current
   NC.modules = modules
+
+  local function winWidth()
+    local w = window and window:GetWidth()
+    return type(w) == "number" and w > 0 and w or WIDTH
+  end
+
+  local function contentWidth() return winWidth() - NC.style.pad * 2 - 10 end
+
+  local function placeScroll(page)
+    local pad = NC.style.pad
+    page.scroll:ClearAllPoints()
+    page.scroll:SetPoint("TOPLEFT", window, "TOPLEFT", pad, pageTop)
+    page.scroll:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -pad - 10, pad)
+  end
 
   local function sortedModules()
     local list = {}
@@ -76,12 +95,11 @@ copy.files[#copy.files + 1] = function(NC)
     local s = NC.style
     local page = {}
     local scroll = CreateFrame("ScrollFrame", nil, window)
-    scroll:SetPoint("TOPLEFT", window, "TOPLEFT", s.pad, PAGE_TOP)
-    scroll:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -s.pad - 10, s.pad)
     page.scroll = scroll
+    placeScroll(page)
 
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(WIDTH - s.pad * 2 - 10, 1)
+    content:SetSize(contentWidth(), 1)
     scroll:SetScrollChild(content)
     page.content = content
 
@@ -132,19 +150,36 @@ copy.files[#copy.files + 1] = function(NC)
   ---------------------------------------------------------------------------
   local function layoutTabs()
     local x, y = NC.style.pad, TAB_Y
+    local right = winWidth() - NC.style.pad
     for _, mod in ipairs(sortedModules()) do
       if not mod.tab then
         mod.tab = NC:CreateButton(window, mod.title, function() NC:OpenSettings(mod.id) end)
       end
       local w = mod.tab:GetWidth() or 80
-      if x + w > WIDTH - NC.style.pad then -- wrap: modules past the edge drop a row
+      if x + w > right and x > NC.style.pad then -- wrap: modules past the edge drop a row
         x, y = NC.style.pad, y - NC.style.buttonHeight - 4
       end
       mod.tab:ClearAllPoints()
       mod.tab:SetPoint("TOPLEFT", window, "TOPLEFT", x, y)
       x = x + w + 4
     end
+    -- pages start under the last tab row
+    pageTop = y - NC.style.buttonHeight - 10
+    for _, mod in pairs(modules) do
+      if mod.page then placeScroll(mod.page) end
+    end
     window.empty:SetShown(#moduleOrder == 0)
+  end
+
+  -- The window changed size: tabs re-wrap, pages get the new width.
+  local function relayout()
+    layoutTabs()
+    local w = contentWidth()
+    for _, mod in pairs(modules) do
+      if mod.page then mod.page.content:SetWidth(w) end
+    end
+    local mod = current and modules[current]
+    if mod and mod.page then updateScroll(mod.page) end
   end
 
   local function build()
@@ -177,6 +212,18 @@ copy.files[#copy.files + 1] = function(NC)
       end
     end)
     window:SetScript("OnHide", function() NC.CloseDropdowns() end)
+    NC:AddResizeGrip(window, {
+      minW = WIDTH, minH = MIN_HEIGHT, defaultW = WIDTH, defaultH = HEIGHT,
+      onResize = relayout,
+      onDone = function(w, h)
+        if not NC.ui then return end
+        NC.ui.settings = NC.ui.settings or {}
+        local saved = NC.ui.settings
+        saved.w, saved.h = w, h
+        local l, t = window:GetLeft(), window:GetTop()
+        if l and t then saved.x, saved.y = math.floor(l + 0.5), math.floor(t + 0.5) end
+      end,
+    })
     tinsert(UISpecialFrames, "NyteCoreSettings") -- Escape closes it
 
     local title = NC:CreateText(window, "Nyte UI  " .. NC:Color("textDim", "v" .. NC.release), "title")
@@ -186,8 +233,9 @@ copy.files[#copy.files + 1] = function(NC)
 
     window.empty = NC:CreateText(window,
       "No Nyte addons have registered a settings page yet.\nType /nyte demo to see the widget demo.", nil, "textDim")
-    window.empty:SetPoint("TOPLEFT", NC.style.pad, PAGE_TOP)
-    layoutTabs()
+    window.empty:SetPoint("TOPLEFT", NC.style.pad, pageTop)
+    -- last size (NyteSetSize keeps it on the screen and lays out the tabs)
+    window:NyteSetSize(st and st.w or WIDTH, st and st.h or HEIGHT)
     window:Hide()
   end
 

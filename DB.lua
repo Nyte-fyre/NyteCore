@@ -624,7 +624,7 @@ copy.files[#copy.files + 1] = function(NC)
   ---------------------------------------------------------------------------
   NC.UI_DEFAULTS = {
     moverOptions = { grid = 16, showGrid = false, snapGrid = true, snap = true },
-    settings = {}, -- { x, y, tab }
+    settings = {}, -- { x, y, w, h, tab }
   }
   NC.ui = deepCopy(NC.UI_DEFAULTS)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 (2026-12-11)
+Resizable windows (build 9). Everything is additive.
+- The Nyte UI settings window has a resize grip in its bottom-right corner. Right-click the grip for the default size (600 x 480). The size is remembered along with the window's position and never goes past the screen. 600 is also the minimum width, because addon pages are laid out for it; pages scroll when the window is shorter.
+- The copy/paste window (export, import, logs) has the same grip. It opens at its normal size each time.
+- New `NyteCore:AddResizeGrip(frame, { minW, minH, maxW, maxH, defaultW, defaultH, onResize, onDone })` for any addon's own window, plus `frame:NyteSetSize(w, h)` to restore a saved size within the limits.
+- Fixed: when the tabs needed a second row, that row overlapped the top of the page. Pages now start under the last row.
+
 ## 0.8.0 (2026-12-01)
 What the Frames, Bags and Toolkit sessions asked for in the suite alignment check. Everything is additive (build 8); old saved positions and calls keep working.
 

@@ -58,6 +58,11 @@ local function region(kind)
       elseif k == "GetParent" then return self.parent
       elseif k == "GetEffectiveScale" then return self.scale or 1
       elseif k == "SetScale" then self.scale = a[1]
+      elseif k == "GetLeft" then return self.left
+      elseif k == "GetTop" then return self.top
+      elseif k == "StartSizing" then self.sizing = a[1]
+      elseif k == "StopMovingOrSizing" then self.sizing = nil
+      elseif k == "SetResizeBounds" then self.bounds = a
       elseif k == "GetScript" then return self.scripts[a[1]]
       elseif k == "EnableMouseWheel" then self.wheel = a[1]
       elseif k == "GetScale" then return self.scale or 1
@@ -114,7 +119,7 @@ local NC = _G.NyteCore
 local ev = NC.eventFrame
 
 check(NC == _G.NyteCoreCandidates.winner and ns.NyteCoreCopy, "standalone copy elected")
-check(NC.version == 1 and NC.BUILD == 8 and NC.release == "0.8.0", "version is 1, build 8")
+check(NC.version == 1 and NC.BUILD == 9 and NC.release == "0.9.0", "version is 1, build 9")
 check(NC.path == "Interface\\AddOns\\NyteCore\\" and NC.embedded == false, "standalone path")
 
 -- style tokens from the contract
@@ -915,6 +920,64 @@ check(seal.points[1][4] == 120 and seal.scale == 0.8, "reset goes back to the se
 NC:SetMoverSet(BAGS, "ret")
 check(seal.points[1][5] == -50 and seal.scale == 1, "a set without setDefaults uses the plain saved spot")
 NC:SetMoverSet(BAGS, nil)
+
+-- 0.9.0: resizable windows ----------------------------------------------------
+NC.errors = {}
+NC:OpenSettings("one")
+local page = NC.modules.one.page
+local grip = win.nyteGrip
+check(grip and win.w == 600 and win.h == 480, "settings window: grip, default size")
+win.left, win.top = 300, 900
+fire(grip, "OnMouseDown", "LeftButton")
+check(win.sizing == "BOTTOMRIGHT" and win.bounds[1] == 600 and win.bounds[2] == 300
+  and win.bounds[3] == 1920 and win.bounds[4] == 1080, "drag starts with the limits")
+check(win.points[1][1] == "TOPLEFT" and win.points[1][4] == 300 and win.points[1][5] == 900, "top-left corner held")
+win.w, win.h = 900, 700
+fire(win, "OnSizeChanged", 900, 700)
+check(page.content.w == 900 - NC.style.pad * 2 - 10, "page width follows while dragging")
+check(NC.ui.settings.w == nil, "not saved until the drag ends")
+fire(grip, "OnMouseUp", "LeftButton")
+local us = NC.ui.settings
+check(win.sizing == nil and us.w == 900 and us.h == 700 and us.x == 300 and us.y == 900, "size and spot saved when the drag ends")
+check(_G.NyteBagsDB.global.nyteCoreUI.settings.w == 900, "saved in the addons' dbs")
+
+-- closed mid-drag (combat): stops and keeps the size
+fire(grip, "OnMouseDown", "LeftButton")
+win.w, win.h = 700, 650
+win.shown = false
+fire(win, "OnHide")
+check(win.sizing == nil and us.w == 700 and us.h == 650, "closing mid-drag ends it cleanly")
+NC:OpenSettings("one")
+
+-- limits, and a saved size that no longer fits the screen
+win:NyteSetSize(100, 50)
+check(win.w == 600 and win.h == 300, "never smaller than the minimum")
+win:NyteSetSize(5000, 5000)
+check(win.w == 1920 and win.h == 1080, "never larger than the screen")
+win:NyteSetSize("x", 0 / 0)
+check(win.w == 600 and win.h == 480, "a bad saved size falls back to the default")
+
+-- tabs wrap by the window's width; pages start under the last row
+for _, m in pairs(NC.modules) do if m.tab then m.tab.w = 150 end end
+win:NyteSetSize(600, 480)
+local function pageY() return page.scroll.points[1][5] end
+local narrow = pageY()
+win:NyteSetSize(1900, 480)
+check(narrow < -72 and pageY() == -72, "wrapped tabs push the page down; one row in a wide window (" .. narrow .. ", " .. pageY() .. ")")
+
+fire(grip, "OnMouseUp", "RightButton")
+check(win.w == 600 and win.h == 480 and us.w == 600, "right-click: default size, saved")
+
+-- text window
+local tw2 = NC:ShowTextWindow({ title = "Big", width = 500, height = 400, text = "x" })
+tw2:NyteSetSize(800, 600)
+check(tw2.w == 800 and tw2.editBox.w == 800 - 2 * NC.style.pad - 10, "text window contents follow its size")
+NC:ShowTextWindow({ title = "Next" })
+check(tw2.w == 460 and tw2.h == 300, "the next text window opens at its own size")
+fire(tw2.nyteGrip, "OnMouseUp", "RightButton")
+check(tw2.w == 460, "text window right-click: that window's size")
+tw2:Hide()
+check(#NC.errors == 0, "no errors from resizing: " .. tostring(NC.errors[1]))
 
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

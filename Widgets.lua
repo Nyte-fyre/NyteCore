@@ -36,6 +36,133 @@ copy.files[#copy.files + 1] = function(NC)
     return f
   end
 
+  ---------------------------------------------------------------------------
+  -- AddResizeGrip(frame, opts): a corner grip (bottom right) that resizes a
+  -- window; the top-left corner stays put. Right-click: back to the default
+  -- size. For windows only (not protected frames). opts (all optional):
+  --   minW, minH, maxW, maxH   limits (max defaults to the screen)
+  --   defaultW, defaultH       right-click size (default: the size right now)
+  --   onResize = fn(w, h)      live, while the size changes
+  --   onDone   = fn(w, h)      once, when the drag ends or the size is reset
+  -- Returns the grip. frame:NyteSetSize(w, h) sets a size within the limits
+  -- (for restoring a saved one). Calling it again updates the options.
+  ---------------------------------------------------------------------------
+  function NC:AddResizeGrip(frame, opts)
+    if type(frame) ~= "table" or not frame.SetSize then return nil end
+    opts = opts or {}
+    local grip = frame.nyteGrip
+    local o = {
+      minW = tonumber(opts.minW) or 200, minH = tonumber(opts.minH) or 120,
+      maxW = tonumber(opts.maxW), maxH = tonumber(opts.maxH),
+      onResize = opts.onResize, onDone = opts.onDone,
+    }
+    o.defaultW = tonumber(opts.defaultW) or frame:GetWidth() or o.minW
+    o.defaultH = tonumber(opts.defaultH) or frame:GetHeight() or o.minH
+    frame.nyteResize = o
+
+    local function screen(axis)
+      local v = axis == "w" and UIParent:GetWidth() or axis == "h" and UIParent:GetHeight()
+      return type(v) == "number" and v > 0 and v or 10000
+    end
+    -- limits right now (the screen can change size); never below the minimum
+    local function limits()
+      local r = frame.nyteResize
+      return math.max(r.minW, math.min(r.maxW or 10000, screen("w"))),
+        math.max(r.minH, math.min(r.maxH or 10000, screen("h")))
+    end
+    local function clamp(w, h)
+      local r = frame.nyteResize
+      local maxW, maxH = limits()
+      w = type(w) == "number" and w == w and w or r.defaultW
+      h = type(h) == "number" and h == h and h or r.defaultH
+      return math.floor(math.max(r.minW, math.min(maxW, w)) + 0.5),
+        math.floor(math.max(r.minH, math.min(maxH, h)) + 0.5)
+    end
+    local function call(name, w, h)
+      local fn = frame.nyteResize[name]
+      if not fn then return end
+      local ok, err = pcall(fn, w, h)
+      if not ok then NC:Error("window " .. name, err) end
+    end
+    function frame:NyteSetSize(w, h)
+      w, h = clamp(w, h)
+      self:SetSize(w, h)
+      call("onResize", w, h)
+      return w, h
+    end
+    if grip then return grip end
+
+    frame:SetResizable(true)
+    -- hold the top-left corner, so only the dragged corner moves
+    local function pin()
+      local l, t = frame:GetLeft(), frame:GetTop()
+      if type(l) == "number" and type(t) == "number" then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+      end
+    end
+
+    grip = CreateFrame("Button", nil, frame)
+    grip:SetSize(14, 14)
+    grip:SetPoint("BOTTOMRIGHT", -1, 1)
+    grip:SetFrameLevel((frame.GetFrameLevel and frame:GetFrameLevel() or 0) + 10)
+    grip:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- six small squares in a corner triangle
+    grip.dots = {}
+    for row = 0, 2 do
+      for c = 0, 2 - row do
+        local d = grip:CreateTexture(nil, "OVERLAY")
+        d:SetTexture(FLAT)
+        d:SetSize(2, 2)
+        d:SetPoint("BOTTOMRIGHT", -2 - c * 4, 2 + row * 4)
+        grip.dots[#grip.dots + 1] = d
+      end
+    end
+    local function paint()
+      local k = col((grip.over or grip.sizing) and "accentLight" or "textDim")
+      for _, d in ipairs(grip.dots) do d:SetVertexColor(k[1], k[2], k[3], 1) end
+    end
+    paint()
+
+    local function finish()
+      if not grip.sizing then return end
+      grip.sizing = false
+      frame:StopMovingOrSizing()
+      pin()
+      paint()
+      call("onDone", frame:NyteSetSize(frame:GetWidth(), frame:GetHeight()))
+    end
+    grip:SetScript("OnEnter", function() grip.over = true paint() end)
+    grip:SetScript("OnLeave", function() grip.over = false paint() end)
+    grip:SetScript("OnMouseDown", function(_, button)
+      if button ~= "LeftButton" or grip.sizing then return end
+      NC.CloseDropdowns()
+      local r = frame.nyteResize
+      local maxW, maxH = limits()
+      if frame.SetResizeBounds then pcall(frame.SetResizeBounds, frame, r.minW, r.minH, maxW, maxH) end
+      pin()
+      grip.sizing = true
+      paint()
+      frame:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function(_, button)
+      if button == "RightButton" then
+        if grip.sizing then return end
+        pin()
+        call("onDone", frame:NyteSetSize(frame.nyteResize.defaultW, frame.nyteResize.defaultH))
+      else
+        finish()
+      end
+    end)
+    frame:HookScript("OnSizeChanged", function(_, w, h)
+      if grip.sizing then call("onResize", w or frame:GetWidth(), h or frame:GetHeight()) end
+    end)
+    -- closed mid-drag (Escape, combat): stop, and keep the size reached
+    frame:HookScript("OnHide", finish)
+    frame.nyteGrip = grip
+    return grip
+  end
+
   -- Section header: accent text with a 1 px accent rule under it.
   function NC:CreateHeader(parent, text, width)
     local f = CreateFrame("Frame", nil, parent)
