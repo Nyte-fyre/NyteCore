@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 (not released yet)
+Color themes (build 10). The default look is unchanged.
+- New **Themes** tab in the Nyte UI window: Purple (default), Orange, and Red & Black. One choice for every Nyte addon and all characters; it shows after a reload (there is a button for it on the tab).
+- Text, OK, gold and unit frame colors stay the same in every theme. Orange uses a yellow warning color and Red & Black a lighter error color, so neither looks like the theme itself.
+- New calls: `NyteCore:GetThemes()`, `GetTheme()` (active id, chosen id) and `SetTheme(id)`.
+- For addons: the theme is applied inside your first `NewDB` call, before you draw anything. Read `NyteCore.style.colors` or `NyteCore:Hex(name)` after that, and don't copy the purple values into your own code.
+
 ## 0.9.0 (2026-12-11)
 Resizable windows (build 9). Everything is additive.
 - The Nyte UI settings window has a resize grip in its bottom-right corner. Right-click the grip for the default size (600 x 480). The size is remembered along with the window's position and never goes past the screen. 600 is also the minimum width, because addon pages are laid out for it; pages scroll when the window is shorter.

@@ -119,7 +119,7 @@ local NC = _G.NyteCore
 local ev = NC.eventFrame
 
 check(NC == _G.NyteCoreCandidates.winner and ns.NyteCoreCopy, "standalone copy elected")
-check(NC.version == 1 and NC.BUILD == 9 and NC.release == "0.9.0", "version is 1, build 9")
+check(NC.version == 1 and NC.BUILD == 10 and NC.release == "0.10.0", "version is 1, build 10")
 check(NC.path == "Interface\\AddOns\\NyteCore\\" and NC.embedded == false, "standalone path")
 
 -- style tokens from the contract
@@ -978,6 +978,42 @@ fire(tw2.nyteGrip, "OnMouseUp", "RightButton")
 check(tw2.w == 460, "text window right-click: that window's size")
 tw2:Hide()
 check(#NC.errors == 0, "no errors from resizing: " .. tostring(NC.errors[1]))
+
+-- 0.10.0: themes ---------------------------------------------------------------
+NC.errors = {}
+local C = NC.style.colors
+check(#NC:GetThemes() == 3 and NC:GetTheme() == "purple", "three themes, purple by default")
+local function same(c, r, g, b) return c[1] == r and c[2] == g and c[3] == b end
+check(same(C.accent, 0.55, 0.49, 1) and NC.style.hex.accent == "ff8a7dff" and NC.PREFIX == "|cff8a7dffNyte UI|r: ",
+  "default look unchanged")
+NC.ui.theme = nil
+NC.ApplySavedTheme()
+check(same(C.accent, 0.55, 0.49, 1) and NC.style.hex.accent == "ff8a7dff" and NC.style.hex.warning == "ffff9919",
+  "applying the default changes nothing")
+NC:OpenSettings("themes")
+check(NC.modules.themes.page and #NC.errors == 0, "Themes tab builds: " .. tostring(NC.errors[1]))
+check(NC:SetTheme("nope") == false and NC.ui.theme == nil, "unknown theme refused")
+local reloads = 0
+_G.ReloadUI = function() reloads = reloads + 1 end
+check(NC:SetTheme("orange") == true and _G.NyteBagsDB.global.nyteCoreUI.theme == "orange", "choice saved in the addons' dbs")
+local now, picked = NC:GetTheme()
+check(now == "purple" and picked == "orange" and same(C.accent, 0.55, 0.49, 1), "nothing repaints until the reload")
+local accentTable = C.accent
+NC.ApplySavedTheme()
+check(NC:GetTheme() == "orange" and C.accent == accentTable and same(C.accent, 1, 0.54, 0.14), "applied into the same color tables")
+check(NC:Hex("accent") == "ffff8a24" and NC.PREFIX:find("ffff8a24", 1, true), "chat colors follow")
+NC.ui.theme = "redblack"
+NC.ApplySavedTheme()
+check(same(C.warning, 1, 0.6, 0.1) and NC.style.hex.warning == "ffff9919", "nothing left over from the previous theme")
+check(not same(C.danger, 1, 0.27, 0.2) and NC.style.hex.danger == NC:Hex(C.danger), "red theme: danger differs from the accent")
+check(same(C.text, 1, 1, 1) and same(C.ok, 0.61, 0.88, 0.44) and same(C.gold, 1, 0.82, 0.25), "meaning colors untouched")
+NC.ui.theme = "from-a-newer-build"
+NC.ApplySavedTheme()
+check(NC:GetTheme() == "purple" and same(C.accent, 0.55, 0.49, 1) and NC.ui.theme == "from-a-newer-build", "unknown saved theme: default look, choice kept")
+NC.ui.theme = nil
+NC.ApplySavedTheme()
+NC:RefreshSettings()
+check(#NC.errors == 0, "no errors from themes: " .. tostring(NC.errors[1]))
 
 out(string.format("load_spec: %d checks, %d failed", checks, failures))
 return failures

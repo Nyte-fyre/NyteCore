@@ -14,6 +14,7 @@
   <Script file="Settings.lua"/>
   <Script file="DB.lua"/>
   <Script file="Profiles.lua"/>
+  <Script file="Theme.lua"/>
   <Script file="Mover.lua"/>
   <Script file="Serialize.lua"/>
   <Script file="Test.lua"/>

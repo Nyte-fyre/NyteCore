@@ -193,6 +193,22 @@ S.realm_key_id = function()
   check(_G.NyteCore.CharKey() == "Nyte - realm 91", "key uses GetRealmID (" .. _G.NyteCore.CharKey() .. ")")
 end
 
+-- A saved theme is on before the consumer's own code draws anything.
+S.saved_theme = function()
+  _G.NyteBagsDB = { schema = 1, chars = {}, profiles = { Default = { _schema = 1 } },
+    global = { nyteCoreUI = { theme = "redblack", settings = { w = 700, h = 500 } } } }
+  local A = M.loadCopy(ROOT, "NyteBags", 10, {}, true)
+  local seen
+  NyteCoreReady(function(NC)
+    NC:NewDB("NyteBags", {})
+    seen = { NC:GetTheme(), NC.style.colors.accent[1], NC:Hex("accent") }
+  end)
+  M.fire("PLAYER_LOGIN")
+  local NC = _G.NyteCore
+  check(seen and seen[1] == "redblack" and seen[2] == 0.92 and seen[3] == NC.style.hex.accent, "theme on right after NewDB")
+  check(NC.ui.settings.w == 700 and _G.NyteBagsDB.global.nyteCoreUI.theme == "redblack", "rest of the UI state kept")
+end
+
 local fn = S[SCENARIO]
 if not fn then
   out("unknown scenario " .. tostring(SCENARIO) .. "\n")

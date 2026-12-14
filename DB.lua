@@ -599,6 +599,7 @@ copy.files[#copy.files + 1] = function(NC)
     NC.dbOrder[#NC.dbOrder + 1] = addonName
     if isLoaded(addonName) then bind(db) else pending[addonName] = db end
     if NC.EnsureProfilesModule then NC.EnsureProfilesModule() end
+    if NC.EnsureThemesModule then NC.EnsureThemesModule() end
     return db
   end
 
@@ -625,6 +626,7 @@ copy.files[#copy.files + 1] = function(NC)
   NC.UI_DEFAULTS = {
     moverOptions = { grid = 16, showGrid = false, snapGrid = true, snap = true },
     settings = {}, -- { x, y, w, h, tab }
+    -- theme = id from Theme.lua; unset = the default
   }
   NC.ui = deepCopy(NC.UI_DEFAULTS)
 
@@ -634,6 +636,7 @@ copy.files[#copy.files + 1] = function(NC)
       for k, v in pairs(saved) do NC.ui[k] = deepCopy(v) end
       fill(NC.ui, NC.UI_DEFAULTS)
       NC.uiSource = db.addon
+      if NC.ApplySavedTheme then NC.ApplySavedTheme() end
     end
     db.global.nyteCoreUI = NC.ui
   end
