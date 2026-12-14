@@ -982,7 +982,7 @@ check(#NC.errors == 0, "no errors from resizing: " .. tostring(NC.errors[1]))
 -- 0.10.0: themes ---------------------------------------------------------------
 NC.errors = {}
 local C = NC.style.colors
-check(#NC:GetThemes() == 3 and NC:GetTheme() == "purple", "three themes, purple by default")
+check(#NC:GetThemes() == 10 and NC:GetTheme() == "purple", "ten themes, purple by default")
 local function same(c, r, g, b) return c[1] == r and c[2] == g and c[3] == b end
 check(same(C.accent, 0.55, 0.49, 1) and NC.style.hex.accent == "ff8a7dff" and NC.PREFIX == "|cff8a7dffNyte UI|r: ",
   "default look unchanged")
@@ -1007,6 +1007,36 @@ NC.ApplySavedTheme()
 check(same(C.warning, 1, 0.6, 0.1) and NC.style.hex.warning == "ffff9919", "nothing left over from the previous theme")
 check(not same(C.danger, 1, 0.27, 0.2) and NC.style.hex.danger == NC:Hex(C.danger), "red theme: danger differs from the accent")
 check(same(C.text, 1, 1, 1) and same(C.ok, 0.61, 0.88, 0.44) and same(C.gold, 1, 0.82, 0.25), "meaning colors untouched")
+-- every theme: readable, and status colors don't look like its accent
+do
+  local function lum(c)
+    local function f(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * f(c[1]) + 0.7152 * f(c[2]) + 0.0722 * f(c[3])
+  end
+  local function contrast(a, b)
+    local x, y = lum(a), lum(b)
+    if x < y then x, y = y, x end
+    return (x + 0.05) / (y + 0.05)
+  end
+  local function apart(a, b) return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) end
+  local ids = {}
+  for _, t in ipairs(NC:GetThemes()) do
+    check(not ids[t.id], "unique theme id " .. t.id)
+    ids[t.id] = true
+    NC.ui.theme = t.id
+    NC.ApplySavedTheme()
+    check(NC:GetTheme() == t.id, t.id .. " applies")
+    check(contrast(C.accent, C.bg) >= 4.5, t.id .. ": accent readable on the window " .. contrast(C.accent, C.bg))
+    check(contrast(C.text, C.selected) >= 4.3, t.id .. ": text readable on a selected tab " .. contrast(C.text, C.selected))
+    check(contrast(C.text, C.hover) >= 4.5, t.id .. ": text readable on hover " .. contrast(C.text, C.hover))
+    for _, s in ipairs({ "ok", "warning", "danger" }) do
+      check(apart(C[s], C.accent) >= 0.3, t.id .. ": " .. s .. " differs from the accent " .. apart(C[s], C.accent))
+      for _, s2 in ipairs({ "ok", "warning", "danger" }) do
+        if s ~= s2 then check(apart(C[s], C[s2]) >= 0.2, t.id .. ": " .. s .. " vs " .. s2 .. " " .. apart(C[s], C[s2])) end
+      end
+    end
+  end
+end
 NC.ui.theme = "from-a-newer-build"
 NC.ApplySavedTheme()
 check(NC:GetTheme() == "purple" and same(C.accent, 0.55, 0.49, 1) and NC.ui.theme == "from-a-newer-build", "unknown saved theme: default look, choice kept")

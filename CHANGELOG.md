@@ -2,8 +2,8 @@
 
 ## 0.10.0 (not released yet)
 Color themes (build 10). The default look is unchanged.
-- New **Themes** tab in the Nyte UI window: Purple (default), Orange, and Red & Black. One choice for every Nyte addon and all characters; it shows after a reload (there is a button for it on the tab).
-- Text, OK, gold and unit frame colors stay the same in every theme. Orange uses a yellow warning color and Red & Black a lighter error color, so neither looks like the theme itself.
+- New **Themes** tab in the Nyte UI window: Purple (default), Orange, Red & Black, Blue, Teal, Green, Pink, Gold, Ice and Gray. One choice for every Nyte addon and all characters; it shows after a reload (there is a button for it on the tab).
+- Text, gold and unit frame colors stay the same in every theme. The OK, warning and error colors only move in themes where they would look like the theme's own color.
 - New calls: `NyteCore:GetThemes()`, `GetTheme()` (active id, chosen id) and `SetTheme(id)`.
 - For addons: the theme is applied inside your first `NewDB` call, before you draw anything. Read `NyteCore.style.colors` or `NyteCore:Hex(name)` after that, and don't copy the purple values into your own code.
 
