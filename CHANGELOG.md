@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 (not released yet)
+## 0.10.0 (2026-12-14)
 Color themes (build 10). The default look is unchanged.
 - New **Themes** tab in the Nyte UI window: Purple (default), Orange, Red & Black, Blue, Teal, Green, Pink, Gold, Ice and Gray. One choice for every Nyte addon and all characters; it shows after a reload (there is a button for it on the tab).
 - Text, gold and unit frame colors stay the same in every theme. The OK, warning and error colors only move in themes where they would look like the theme's own color.
